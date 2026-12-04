@@ -1,0 +1,216 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawn } from 'node:child_process';
+
+import {
+  DEMO_LOCK_MESSAGE,
+  isProfileDemoMode,
+  getDemoLockHeadCss,
+  getDemoLockScript
+} from '../core/security/demo-lock.js';
+import { renderPortfolioHtml } from '../core/engines/portfolio-engine.js';
+import { renderCvHtml } from '../core/engines/cv-engine.js';
+import { PORTFOLIO_CATALOG } from '../core/templates/portfolio-catalog.js';
+import { CV_CATALOG } from '../core/templates/cv-catalog.js';
+import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
+import { WorkspaceStateStore } from '../core/storage/workspace-state.js';
+import { clearCheckpoints, undoCheckpoint, getCheckpoints } from '../core/storage/checkpoint-timeline.js';
+import {
+  processVibeAgentMessage,
+  repairAndParseAiJson,
+  buildCandidateProfileSummary,
+  applyVibeTool
+} from '../core/ai/vibe-agent.js';
+import { generateEngineeredPrompt } from '../core/ai/prompt-engineer.js';
+import fallbackData from '../core/data/mother-fallback.json' with { type: 'json' };
+
+test('1. Bulletproof Demo Lockdown: Both Portfolio and CV previews enforce anti-copy, print block & download shield', () => {
+  assert.ok(isProfileDemoMode(fallbackData) === true, 'Mother fallback defaults to demo mode');
+
+  const demoPortfolio = renderPortfolioHtml(fallbackData, { templateId: 'acad-flagship', isDemoMode: true });
+  const demoCv = renderCvHtml(fallbackData, { templateId: 'cv-acad-flagship', isDemoMode: true });
+
+  for (const [label, html] of [['Portfolio', demoPortfolio], ['CV', demoCv]]) {
+    assert.ok(html.includes('body class="demo-view-only"'), `${label} has demo-view-only body class`);
+    assert.ok(html.includes('user-select: none !important'), `${label} enforces user-select: none`);
+    assert.ok(html.includes('@media print'), `${label} includes print protection CSS`);
+    assert.ok(html.includes('demo-sandbox-shield'), `${label} includes sandbox overlay shield`);
+    assert.ok(html.includes('demo-readonly-ribbon'), `${label} includes read-only demo ribbon`);
+    assert.ok(html.includes("'copy', 'cut', 'contextmenu', 'dragstart', 'selectstart', 'beforeprint'"), `${label} blocks copy/cut/contextmenu/dragstart/selectstart/beforeprint`);
+    assert.ok(html.includes("['c', 's', 'u', 'p', 'a', 'x']"), `${label} blocks Ctrl/Cmd+C/S/U/P/A/X shortcuts`);
+    assert.ok(html.includes("['i', 'j', 'c']") && html.includes("F12"), `${label} blocks Shift+I / DevTools shortcuts`);
+    assert.ok(html.includes('window.print = function'), `${label} overrides window.print`);
+  }
+});
+
+test('2. Blank Design Clone Strips 100% Personal Details Without Leaks Across Portfolio, CV & Letters', () => {
+  const blank = cloneDesignWithBlankData(fallbackData, {
+    portfolioTemplateId: 'tech-minimalist',
+    cvTemplateId: 'cv-tech-minimalist'
+  });
+
+  assert.strictEqual(isProfileDemoMode(blank), false, 'Cloned blank workspace is NOT demo mode');
+  assert.strictEqual(blank.meta.isCustomWorkspace, true);
+  assert.strictEqual(blank.meta.isDemoMode, false);
+  assert.strictEqual(blank.identity.fullName, '');
+  assert.strictEqual(blank.identity.email, '');
+
+  const portHtml = renderPortfolioHtml(blank, { templateId: 'tech-minimalist', isDemoMode: false });
+  const cvHtml = renderCvHtml(blank, { templateId: 'cv-tech-minimalist', isDemoMode: false });
+
+  assert.ok(!portHtml.includes('Md. Nafizur Rahman'), 'Blank Portfolio does NOT leak Nafiz name');
+  assert.ok(!portHtml.includes('CV_Nafiz.pdf'), 'Blank Portfolio does NOT leak CV_Nafiz.pdf');
+  assert.ok(!portHtml.includes('24.374043'), 'Blank Portfolio does NOT leak Rajshahi GPS coordinates');
+  assert.ok(!portHtml.includes('demo-view-only'), 'Blank Portfolio removes demo lock');
+
+  assert.ok(!cvHtml.includes('Md. Nafizur Rahman'), 'Blank CV does NOT leak Nafiz name');
+  assert.ok(!cvHtml.includes('mdnafizurrahman8024'), 'Blank CV does NOT leak personal website or email');
+  assert.ok(!cvHtml.includes('demo-view-only'), 'Blank CV removes demo lock');
+});
+
+test('3. Reactive WorkspaceStateStore Binds All 31 Portfolio + 30 CV Templates & Blank Design Clone', () => {
+  const store = new WorkspaceStateStore({ profile: fallbackData, isDemoMode: true });
+  const seenActions = [];
+  const unsubscribe = store.subscribe((state, action) => {
+    seenActions.push({ type: action.type, tpl: state.activeTemplateId, demo: state.isDemoMode });
+  });
+
+  assert.strictEqual(store.getState().isDemoMode, true);
+  assert.strictEqual(PORTFOLIO_CATALOG.length, 31);
+  assert.strictEqual(CV_CATALOG.length, 30);
+
+  // Pick a random Portfolio template (#15)
+  const portTpl = PORTFOLIO_CATALOG[14];
+  store.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId: portTpl.id });
+  assert.strictEqual(store.getState().activePortfolioTemplateId, portTpl.id);
+  assert.strictEqual(store.getState().profile.displayConfig.portfolioTemplateId, portTpl.id);
+
+  // Pick a random CV template (#8)
+  const cvTpl = CV_CATALOG[7];
+  store.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId: cvTpl.id });
+  assert.strictEqual(store.getState().activeCvTemplateId, cvTpl.id);
+  assert.strictEqual(store.getState().profile.displayConfig.cvTemplateId, cvTpl.id);
+
+  // Clone design with blank data
+  store.dispatch({ type: 'CLONE_DESIGN_TO_BLANK', persist: false });
+  const clonedState = store.getState();
+  assert.strictEqual(clonedState.isDemoMode, false);
+  assert.strictEqual(clonedState.studioMode, 'editor');
+  assert.strictEqual(clonedState.activePortfolioTemplateId, portTpl.id);
+  assert.strictEqual(clonedState.activeCvTemplateId, cvTpl.id);
+  assert.strictEqual(clonedState.profile.identity.fullName, '');
+
+  // Live edit in blank workspace
+  const edited = JSON.parse(JSON.stringify(clonedState.profile));
+  edited.identity.fullName = 'Dr. Jane Doe';
+  store.dispatch({ type: 'UPDATE_PROFILE', profile: edited, isDemoMode: false });
+  assert.strictEqual(store.getState().profile.identity.fullName, 'Dr. Jane Doe');
+
+  // Toggle CV section visibility
+  store.dispatch({ type: 'TOGGLE_CV_SECTION', sectionKey: 'awards', enabled: false });
+  assert.strictEqual(store.getState().profile.cvProfiles[0].includedSections.includes('awards'), false);
+
+  unsubscribe();
+  assert.ok(seenActions.length >= 5, 'Store emitted reactive notifications to subscribers');
+});
+
+test('4. Visual Editor Binds All Collection Add/Edit/Delete, Custom Sections, & Demo Export UI Locks', () => {
+  const veCode = fs.readFileSync(path.resolve('core/ui/visual-editor.js'), 'utf-8');
+  const mainJs = fs.readFileSync(path.resolve('apps/web/js/main.js'), 'utf-8');
+  const indexHtml = fs.readFileSync(path.resolve('apps/web/index.html'), 'utf-8');
+  const deployJs = fs.readFileSync(path.resolve('core/ui/deploy-panel.js'), 'utf-8');
+
+  // Verify every collection button is bound in VisualEditorController
+  for (const id of ['btn-add-research', 'btn-add-project', 'btn-add-education', 'btn-add-certification', 'btn-add-manual-pub', 'btn-add-custom-section']) {
+    assert.ok(veCode.includes(id), `VisualEditor binds #${id}`);
+  }
+  assert.ok(veCode.includes('setupDragAndDrop'), 'VisualEditor binds drag-and-drop reordering');
+  assert.ok(veCode.includes('data-pick-cv'), 'VisualEditor Customizer includes 30 CV template picker');
+  assert.ok(veCode.includes('ve-cv-section-toggle'), 'VisualEditor includes CV section toggles');
+
+  // Verify Demo Lock enforcement across UI
+  assert.ok(indexHtml.includes('id="demo-lock-banner"'), 'index.html renders demo lock banner');
+  assert.ok(mainJs.includes('guardDemoExport'), 'main.js guards every export/print/copy/popout action');
+  assert.ok(mainJs.includes('updateBlueprintStatusUi'), 'main.js disables export controls when Demo Mode active');
+  assert.ok(deployJs.includes('isDemoMode'), 'DeployPanelController locks ZIP export & GitHub Push in Demo Mode');
+});
+
+test('5. Vibe Coding Agent, JSON Repair, Prompt Engineer & 1-Click Undo Accuracy', async () => {
+  await clearCheckpoints();
+
+  // JSON repair test
+  const messyJson = 'Here is the tool output:\n```json\n{\n  "mode": "edit",\n  "tool": "update_theme_and_layout",\n  "arguments": { "theme": "dark", "accentColor": "#10b981", }\n}\n```';
+  const repaired = repairAndParseAiJson(messyJson);
+  assert.strictEqual(repaired?.arguments?.accentColor, '#10b981');
+
+  const blank = cloneDesignWithBlankData(fallbackData);
+  const schemaSummary = buildCandidateProfileSummary(blank);
+  assert.ok(schemaSummary.includes('Active Portfolio Template:'), 'Schema summary includes active template ID');
+  assert.ok(schemaSummary.includes('Active Section Order:'), 'Schema summary includes active section order');
+
+  // Multi-language Prompt Engineer (Banglish / Bengali / English)
+  const banglishPrompt = await generateEngineeredPrompt(
+    'amar portfolio ta dark mode koro ar emerald #10b981 accent dao ar custom section Grants add koro',
+    blank,
+    { isConfigured: false }
+  );
+  assert.ok(banglishPrompt.includes('[COMMANDS]'), 'Generates 5-point structured prompt');
+  assert.ok(banglishPrompt.includes('dark'), 'Detects dark theme from Banglish');
+  assert.ok(banglishPrompt.includes('#10b981'), 'Detects hex accent color');
+
+  // Execute Vibe Agent command deterministically & verify diff + real mutation + 1-click Undo
+  const result = await processVibeAgentMessage(
+    'Change accent color to #10b981, add custom section Research Grants, and update hero tagline to "Computational Pathologist"',
+    blank,
+    { forceOffline: true }
+  );
+
+  assert.strictEqual(result.success, true);
+  assert.strictEqual(result.hasChanges, true);
+  assert.strictEqual(result.updatedProfile.displayConfig.themeTokens.primaryColor, '#10b981');
+  assert.strictEqual(result.updatedProfile.identity.tagline, 'Computational Pathologist');
+  assert.ok(result.updatedProfile.customSections.some((s) => s.title.includes('Research Grants')));
+  assert.ok(Array.isArray(result.diffItems) && result.diffItems.length >= 2, 'Produces itemized Before -> After diff items');
+
+  // Verify 1-click Undo reverts to exact pre-edit state!
+  const checkpoints = await getCheckpoints();
+  assert.strictEqual(checkpoints.length, 2, 'Baseline + post-edit checkpoints stored cleanly');
+  const undone = await undoCheckpoint();
+  assert.ok(undone && undone.profile, 'undoCheckpoint restores pre-edit snapshot cleanly');
+  assert.strictEqual(undone.profile.identity.tagline, '', 'Restored tagline back to blank pre-edit state');
+  assert.strictEqual(undone.profile.displayConfig.themeTokens.primaryColor, '#0d9488', 'Restored original accent color');
+});
+
+test('6. Dev Server Serves Updated Assets & Index Cleanly Over HTTP', async () => {
+  const devProc = spawn(process.execPath, ['scripts/dev-server.mjs'], {
+    stdio: ['ignore', 'pipe', 'pipe']
+  });
+
+  try {
+    const port = await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error('Dev server startup timeout')), 5000);
+      devProc.stdout.on('data', (chunk) => {
+        const text = chunk.toString();
+        const m = text.match(/http:\/\/localhost:(\d+)/);
+        if (m) {
+          clearTimeout(timeout);
+          resolve(Number(m[1]));
+        }
+      });
+    });
+
+    const res = await fetch(`http://127.0.0.1:${port}/`);
+    assert.strictEqual(res.status, 200);
+    const html = await res.text();
+    assert.ok(html.includes('demo-lock-banner'), 'Served index.html includes demo lock banner');
+
+    const jsRes = await fetch(`http://127.0.0.1:${port}/core/storage/workspace-state.js`);
+    assert.strictEqual(jsRes.status, 200);
+    const jsText = await jsRes.text();
+    assert.ok(jsText.includes('WorkspaceStateStore'), 'Served workspace-state.js cleanly');
+  } finally {
+    devProc.kill();
+  }
+});

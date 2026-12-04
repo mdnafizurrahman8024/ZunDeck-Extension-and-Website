@@ -13,6 +13,7 @@ import {
 } from '../deploy/github-deployer.js';
 import { loadPrivateVault, updatePrivateVault } from '../storage/vault-storage.js';
 import { escapeHtml } from '../security/sanitizer.js';
+import { DEMO_LOCK_MESSAGE } from '../security/demo-lock.js';
 
 export function renderDeployPanelHtml(state = {}) {
   const {
@@ -28,7 +29,8 @@ export function renderDeployPanelHtml(state = {}) {
     deployProgress = '',
     deployResult = null,
     recentCommits = [],
-    error = null
+    error = null,
+    isDemoMode = false
   } = state;
 
   const isConnected = Boolean(user && user.login);
@@ -36,6 +38,14 @@ export function renderDeployPanelHtml(state = {}) {
 
   return `
     <div class="deploy-studio-panel">
+      ${isDemoMode ? `
+        <div class="dep-alert dep-alert-warning demo-lock-banner" id="deploy-demo-lock-banner" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px;padding:10px 14px;border-radius:8px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fbbf24;">
+          <span style="font-size:0.82rem;font-weight:600;">${escapeHtml(DEMO_LOCK_MESSAGE)}</span>
+          <button type="button" class="btn-sm btn-primary" id="btn-deploy-clone-edit" style="white-space:nowrap;">
+            <i class="fa-solid fa-clone"></i> Use &amp; Edit This Design
+          </button>
+        </div>
+      ` : ''}
       <!-- Header -->
       <div class="dep-header">
         <div class="dep-title-wrap">
@@ -48,8 +58,8 @@ export function renderDeployPanelHtml(state = {}) {
           </div>
         </div>
         <div class="dep-header-actions">
-          <button type="button" class="btn-subtle" id="btn-export-offline-zip" title="Download standalone website as .zip">
-            <i class="fa-solid fa-file-zipper"></i>
+          <button type="button" class="btn-subtle ${isDemoMode ? 'demo-locked-btn' : ''}" id="btn-export-offline-zip" ${isDemoMode ? `disabled title="${escapeHtml(DEMO_LOCK_MESSAGE)}"` : 'title="Download standalone website as .zip"'}>
+            <i class="fa-solid ${isDemoMode ? 'fa-lock' : 'fa-file-zipper'}"></i>
             <span>Offline ZIP Export</span>
           </button>
         </div>
@@ -240,9 +250,9 @@ export function renderDeployPanelHtml(state = {}) {
 
           <!-- Deploy Action Button -->
           <div class="dep-action-row">
-            <button type="button" class="btn-primary btn-lg" id="btn-deploy-to-github" ${!isConnected || isDeploying || !securityAudit.passed ? 'disabled' : ''}>
-              <i class="fa-solid ${isDeploying ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up'}"></i>
-              <span>${isDeploying ? (deployProgress || 'Publishing to GitHub Pages...') : 'Approve & Push to GitHub Pages'}</span>
+            <button type="button" class="btn-primary btn-lg ${isDemoMode ? 'demo-locked-btn' : ''}" id="btn-deploy-to-github" ${isDemoMode || !isConnected || isDeploying || !securityAudit.passed ? 'disabled' : ''} ${isDemoMode ? `title="${escapeHtml(DEMO_LOCK_MESSAGE)}"` : ''}>
+              <i class="fa-solid ${isDemoMode ? 'fa-lock' : (isDeploying ? 'fa-spinner fa-spin' : 'fa-cloud-arrow-up')}"></i>
+              <span>${isDemoMode ? 'Locked in Read-Only Demo' : (isDeploying ? (deployProgress || 'Publishing to GitHub Pages...') : 'Approve & Push to GitHub Pages')}</span>
             </button>
           </div>
         </div>
@@ -286,9 +296,11 @@ export function renderDeployPanelHtml(state = {}) {
 }
 
 export class DeployPanelController {
-  constructor({ container, getActiveProfile, onStatusUpdate = () => {} }) {
+  constructor({ container, getActiveProfile, getIsDemoMode = null, onRequestCloneToBlank = null, onStatusUpdate = () => {} }) {
     this.container = container;
     this.getActiveProfile = getActiveProfile;
+    this.getIsDemoMode = getIsDemoMode;
+    this.onRequestCloneToBlank = onRequestCloneToBlank;
     this.onStatusUpdate = onStatusUpdate;
 
     this.state = {
@@ -304,7 +316,8 @@ export class DeployPanelController {
       deployProgress: '',
       deployResult: null,
       recentCommits: [],
-      error: null
+      error: null,
+      isDemoMode: this.getIsDemoMode ? Boolean(this.getIsDemoMode()) : false
     };
   }
 
@@ -317,6 +330,9 @@ export class DeployPanelController {
   async refreshBundle() {
     try {
       const profile = this.getActiveProfile ? this.getActiveProfile() : {};
+      this.state.isDemoMode = this.getIsDemoMode
+        ? Boolean(this.getIsDemoMode())
+        : !profile?.meta?.isCustomWorkspace;
       const owner = this.state.user?.login || profile.identity?.shortName || 'user';
       let repo = `${owner}.github.io`;
 
@@ -394,6 +410,13 @@ export class DeployPanelController {
   }
 
   bindEvents() {
+    const btnDemoClone = this.container.querySelector('#btn-deploy-clone-edit');
+    if (btnDemoClone) {
+      btnDemoClone.addEventListener('click', () => {
+        this.onRequestCloneToBlank?.();
+      });
+    }
+
     // 1. Connect GitHub
     const btnConnect = this.container.querySelector('#btn-connect-github');
     const patInput = this.container.querySelector('#dep-github-pat-input');
@@ -501,6 +524,11 @@ export class DeployPanelController {
   }
 
   async executeDeploy() {
+    if (this.state.isDemoMode) {
+      this.state.error = DEMO_LOCK_MESSAGE;
+      this.render();
+      return;
+    }
     this.state.isDeploying = true;
     this.state.error = null;
     this.state.deployResult = null;
@@ -591,6 +619,11 @@ export class DeployPanelController {
   }
 
   downloadOfflineZip() {
+    if (this.state.isDemoMode) {
+      this.state.error = DEMO_LOCK_MESSAGE;
+      this.render();
+      return;
+    }
     try {
       const zipBuf = buildPortfolioZipBuffer(this.state.bundle);
       const blob = new Blob([zipBuf], { type: 'application/zip' });

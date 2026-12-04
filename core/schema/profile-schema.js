@@ -221,8 +221,11 @@ export function validateProfile(profile) {
  * layout architecture, animated gradient borders, and effects tokens from
  * the source blueprint while stripping 100% of personal data.
  */
-export function cloneDesignWithBlankData(sourceProfile) {
+export function cloneDesignWithBlankData(sourceProfile, overrides = {}) {
   const base = sourceProfile || createDefaultProfile();
+  const portTplId = overrides.portfolioTemplateId || base.displayConfig?.portfolioTemplateId || 'acad-flagship';
+  const cvTplId = overrides.cvTemplateId || base.displayConfig?.cvTemplateId || 'cv-acad-flagship';
+
   return {
     schemaVersion: SCHEMA_VERSION,
     meta: {
@@ -230,6 +233,8 @@ export function cloneDesignWithBlankData(sourceProfile) {
       description: 'Personal portfolio and CV',
       lastModified: new Date().toISOString(),
       source: 'custom-user-workspace',
+      isCustomWorkspace: true,
+      isDemoMode: false,
       isClone: true
     },
     identity: {
@@ -311,7 +316,8 @@ export function cloneDesignWithBlankData(sourceProfile) {
     // Preserve 100% of visual design, animations & effect parameters
     displayConfig: {
       ...(base.displayConfig || {}),
-      portfolioTemplateId: base.displayConfig?.portfolioTemplateId || 'acad-flagship',
+      portfolioTemplateId: portTplId,
+      cvTemplateId: cvTplId,
       themeTokens: {
         theme: 'dark',
         primaryColor: '#0d9488',
@@ -357,10 +363,26 @@ export function cloneDesignWithBlankData(sourceProfile) {
         certifications: 6,
         gallery: 8,
         updates: 4,
-        ...(base.displayConfig?.seeAllLimit || {})
+        ...(base.displayConfig?.seeAllLimit && typeof base.displayConfig.seeAllLimit === 'object' ? base.displayConfig.seeAllLimit : {})
+      },
+      seoMeta: {
+        title: 'My Professional Portfolio',
+        description: 'Personal portfolio and curriculum vitae',
+        author: '',
+        keywords: []
       }
     },
-    cvProfiles: []
+    customSections: [],
+    cvProfiles: [
+      {
+        id: 'cv-custom-primary',
+        name: 'My Primary CV (ATS)',
+        targetRole: 'Target Role',
+        templateId: cvTplId,
+        includedSections: ['education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'],
+        itemOverrides: {}
+      }
+    ]
   };
 }
 

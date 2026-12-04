@@ -6022,4 +6022,42 @@ button, input, select {
   white-space: nowrap;
 }
 
+/* Part-18: Demo Lockdown Banner & Reactive Controls */
+.demo-lock-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  background: rgba(245, 158, 11, 0.1);
+  border-bottom: 1px solid rgba(245, 158, 11, 0.3);
+  color: var(--text-main);
+  font-size: 0.78rem;
+  font-weight: 500;
+  flex-wrap: wrap;
+}
+
+.demo-lock-banner-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.demo-locked-btn {
+  opacity: 0.45 !important;
+  cursor: not-allowed !important;
+  filter: grayscale(40%);
+}
+
+.editor-preview-mode-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.vibe-diff-items li {
+  margin-top: 2px;
+  line-height: 1.4;
+}
+
 

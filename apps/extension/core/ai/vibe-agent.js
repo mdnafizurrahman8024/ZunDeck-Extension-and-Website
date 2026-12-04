@@ -1,7 +1,13 @@
 import { sanitizeCss, sanitizeValue } from '../security/sanitizer.js';
 import { scanForSecrets } from '../security/secret-scanner.js';
-import { createCheckpoint, calculateDiffSummary } from '../storage/checkpoint-timeline.js';
+import {
+  createCheckpoint,
+  getCheckpoints,
+  calculateDiffSummary
+} from '../storage/checkpoint-timeline.js';
 import { callAiText, parseJsonFromAiResponse, isAiConfigured } from './byok-client.js';
+import { PORTFOLIO_CATALOG } from '../templates/portfolio-catalog.js';
+import { CV_CATALOG } from '../templates/cv-catalog.js';
 
 export const VIBE_TOOLS = [
   {
@@ -10,7 +16,7 @@ export const VIBE_TOOLS = [
     parameters: {
       type: 'object',
       properties: {
-        identity: { type: 'object', description: 'Updated identity fields (fullName, roleBadge, tagline, bioParagraphs, location, contacts)' },
+        identity: { type: 'object', description: 'Updated identity fields (fullName, shortName, roleBadge, tagline, bioParagraphs, quote, location, email)' },
         addPublications: { type: 'array', description: 'New publications to append' },
         removePublicationIds: { type: 'array', items: { type: 'string' }, description: 'IDs of publications to delete' },
         addEducation: { type: 'array', description: 'New education items to append' },
@@ -18,7 +24,8 @@ export const VIBE_TOOLS = [
         addProjects: { type: 'array', description: 'New project cards to append' },
         addCertifications: { type: 'array', description: 'New certifications to append' },
         addSkills: { type: 'array', items: { type: 'string' }, description: 'Skills to add' },
-        addCustomSections: { type: 'array', description: 'Custom sections to append (title, layout, items)' },
+        addCustomSections: { type: 'array', description: 'Custom sections to append (title, content, items)' },
+        removeCustomSectionTitles: { type: 'array', items: { type: 'string' }, description: 'Titles or IDs of custom sections to remove' },
         mapCoordinates: {
           type: 'object',
           properties: {
@@ -34,7 +41,7 @@ export const VIBE_TOOLS = [
   },
   {
     name: 'update_theme_and_layout',
-    description: 'Update safe CSS theme tokens, colors, fonts, templates, columns, lighting glow, perimeter gradient, ticker/marquee motion, or scoped safe custom CSS.',
+    description: 'Update safe CSS theme tokens, colors, fonts, portfolio/CV templates, columns, section order/visibility, lighting glow, perimeter gradient, ticker/marquee motion, or scoped safe custom CSS.',
     parameters: {
       type: 'object',
       properties: {
@@ -42,13 +49,16 @@ export const VIBE_TOOLS = [
         cvTemplateId: { type: 'string', description: 'Target CV template ID (e.g. cv-acad-flagship, cv-acad-europass, cv-tech-minimalist)' },
         theme: { type: 'string', enum: ['dark', 'light', 'slate', 'solarized', 'contrast'] },
         accentColor: { type: 'string', description: 'Hex or CSS color string (e.g. #0d9488, #10b981, #3b82f6, #f59e0b)' },
-        fontFamily: { type: 'string', description: 'Font pairing (Inter, Plus Jakarta Sans, Merriweather, JetBrains Mono)' },
+        fontFamily: { type: 'string', description: 'Font pairing (Inter, Plus Jakarta Sans, Space Grotesk, Merriweather, JetBrains Mono)' },
         gridColumns: { type: 'number', description: 'Card grid columns (1, 2, 3, or 4)' },
         seeAllLimit: { type: 'number', description: 'Initial items visible before See All (e.g. 3, 5, 8)' },
-        glowLevel: { type: 'string', enum: ['radiant', 'subtle', 'none'], description: 'Card lighting ambient glow' },
-        perimeterGradient: { type: 'string', enum: ['active', 'subtle', 'off'], description: 'Perimeter shifting gradient border' },
-        tickerSpeed: { type: 'string', enum: ['slow', 'normal', 'fast', 'paused'], description: 'Auto-scrolling news ticker animation' },
-        gallerySpeed: { type: 'string', enum: ['slow', 'normal', 'fast', 'paused'], description: 'Photo marquee speed' },
+        glowLevel: { type: 'string', enum: ['vibrant', 'radiant', 'subtle', 'off', 'none'], description: 'Card lighting ambient glow' },
+        perimeterGradient: { type: 'string', enum: ['both', 'active', 'hero', 'closing', 'subtle', 'off'], description: 'Perimeter shifting gradient border' },
+        tickerSpeed: { type: 'string', enum: ['slow', 'normal', 'fast', 'paused', 'off', '22s', '30s', '14s'], description: 'Auto-scrolling news ticker animation' },
+        gallerySpeed: { type: 'string', enum: ['slow', 'normal', 'fast', 'paused', 'off', '110s', '160s', '60s'], description: 'Photo marquee speed' },
+        sectionOrder: { type: 'array', items: { type: 'string' }, description: 'Section display order' },
+        hideSections: { type: 'array', items: { type: 'string' }, description: 'Section keys to hide' },
+        showSections: { type: 'array', items: { type: 'string' }, description: 'Section keys to show' },
         showMap: { type: 'boolean', description: 'Whether to display the interactive fieldwork map' },
         showFloatingCvPill: { type: 'boolean', description: 'Whether to display floating CV PDF download pill' },
         scopedCss: { type: 'string', description: 'Safe CSS rules without @import or javascript:' }
@@ -88,21 +98,26 @@ export const VIBE_TOOLS = [
   }
 ];
 
+const BUILTIN_SECTION_KEYS = [
+  'about', 'education', 'updates', 'research', 'projects', 'skills',
+  'publications', 'certifications', 'leadership', 'gallery', 'references', 'contact'
+];
+
 export function buildCandidateProfileSummary(activeProfile = {}) {
   const identity = activeProfile.identity || {};
   const education = Array.isArray(activeProfile.education) ? activeProfile.education : [];
   const research = Array.isArray(activeProfile.research) ? activeProfile.research : [];
   const publications = Array.isArray(activeProfile.publications) ? activeProfile.publications : [];
-  const projects = Array.isArray(activeProfile.projects) ? activeProfile.projects : [];
   const skills = activeProfile.skills || {};
   const displayConfig = activeProfile.displayConfig || {};
+  const customSections = Array.isArray(activeProfile.customSections) ? activeProfile.customSections : [];
 
   const eduList = education.map((e) => {
     const degree = e.degree || e.title || '';
     const inst = e.institution || e.school || '';
     const field = e.fieldOfStudy || e.field || '';
     const year = e.year || e.period || '';
-    return `- ${degree} in ${field} at ${inst} (${year})`.trim();
+    return `- ${degree}${field ? ` in ${field}` : ''} at ${inst} (${year})`.trim();
   }).join('\n');
 
   const pubList = publications.slice(0, 10).map((p) => {
@@ -121,116 +136,237 @@ export function buildCandidateProfileSummary(activeProfile = {}) {
 
   const techSkills = (skills.technical?.skills || []).map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean).join(', ');
   const domainSkills = (skills.domain?.skills || []).map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean).join(', ');
+  const locText = typeof identity.location === 'string'
+    ? identity.location
+    : [identity.location?.city, identity.location?.country].filter(Boolean).join(', ');
 
-  return `Candidate Workspace Profile Context:
-- Full Name: ${identity.fullName || 'Md. Nafizur Rahman'}
-- Title / Role: ${identity.roleBadge || identity.tagline || 'Doctor of Veterinary Medicine (DVM) | Pathogen Surveillance'}
-- Bio: ${(identity.bioParagraphs || []).join(' ') || identity.bio || ''}
-- Location: ${identity.location || 'Rajshahi, Bangladesh'}
-- Education Records:
-${eduList || '- Doctor of Veterinary Medicine (DVM), University of Rajshahi'}
-- Research & Appointments:
-${expList || '- Researcher in Pathogen Genomics & AMR Surveillance'}
+  const sectionOrder = Array.isArray(displayConfig.sectionOrder) && displayConfig.sectionOrder.length
+    ? displayConfig.sectionOrder.join(', ')
+    : BUILTIN_SECTION_KEYS.join(', ');
+  const hiddenSecs = Object.entries(displayConfig.sectionVisibility || {})
+    .filter(([, vis]) => vis === false)
+    .map(([k]) => k)
+    .join(', ');
+
+  return `Candidate & Live Workspace Schema Context:
+- Full Name: ${identity.fullName || 'Not specified'}
+- Title / Role: ${identity.roleBadge || 'Not specified'}
+- Tagline: ${identity.tagline || 'Not specified'}
+- Bio: ${(identity.bioParagraphs || []).join(' ') || identity.bio || 'Not specified'}
+- Location: ${locText || 'Not specified'}
+- Education Records (${education.length}):
+${eduList || '- None yet'}
+- Research & Appointments (${research.length}):
+${expList || '- None yet'}
 - Verified Publications (${publications.length} total):
-${pubList || '- Multiple peer-reviewed articles'}
-- Technical Skills: ${techSkills || 'Python, Nextflow, BLAST+, R, Linux, Biopython'}
-- Domain Expertise: ${domainSkills || 'Antimicrobial Resistance, Pathogen Surveillance, Veterinary Medicine'}
+${pubList || '- None yet'}
+- Technical Skills: ${techSkills || 'None yet'}
+- Domain Expertise: ${domainSkills || 'None yet'}
+- Custom Sections (${customSections.length}): ${customSections.map((s) => s.title).join(', ') || 'None'}
 - Active Portfolio Template: ${displayConfig.portfolioTemplateId || 'acad-flagship'}
-- Active Theme: ${displayConfig.theme || 'dark'}
-- Active Accent Color: ${displayConfig.accentColor || '#0d9488'}
-- Grid Columns: ${displayConfig.gridColumns || 2}
-- Font Pairing: ${displayConfig.fontFamily || 'Plus Jakarta Sans'}`;
+- Active CV Template: ${displayConfig.cvTemplateId || 'cv-acad-flagship'}
+- Active Theme: ${displayConfig.themeTokens?.theme || displayConfig.theme || 'dark'}
+- Active Primary Accent Color: ${displayConfig.themeTokens?.primaryColor || displayConfig.accentColor || '#0d9488'}
+- Active Grid Columns: ${displayConfig.cardGridColumns || `${displayConfig.gridColumns || 2}x`}
+- Active Font Pairing: ${displayConfig.themeTokens?.fontFamily || displayConfig.fontFamily || 'Plus Jakarta Sans'}
+- Active Gradient Borders: ${displayConfig.gradientBorders || 'both'}
+- Active Glow Effect: ${displayConfig.effects?.glow || 'vibrant'}
+- Active Section Order: [${sectionOrder}]
+- Hidden Sections: [${hiddenSecs || 'None'}]`;
 }
 
-const SYSTEM_PROMPT = `You are ZunDeck Vibe Agent, an intelligent and safe AI partner for academic portfolios, ATS CVs, and SOP letters.
-You communicate naturally, thoughtfully, and fluently in English or Bengali depending on the user's language.
+const SYSTEM_PROMPT = `You are ZunDeck Vibe Agent, an accurate, schema-aware AI engineering partner for portfolios, ATS CVs, and academic letters.
+Communicate naturally in English or Bengali matching the user's language.
 
-You have access to the user's authentic workspace profile context.
+You receive the EXACT live current workspace schema state and profile data.
 
-TWO DISTINCT INTERACTION MODES:
-1. CONVERSATIONAL Q&A / BRAINSTORMING / ADVICE:
-   When the user asks a question, makes an inquiry (e.g. about their education, credentials, research, background, advice on portfolio design, general questions, greetings, or feedback):
-   - Answer their question directly, thoroughly, and factually based on their profile data or domain knowledge.
-   - Do NOT apply any fake theme patches, fake changes, or edit tools.
+TWO STRICT INTERACTION MODES:
+1. CONVERSATIONAL Q&A / ADVICE:
+   When the user asks a question, greeting, or inquiry without requesting a change:
+   - Answer accurately from the provided workspace context or domain knowledge.
    - Return valid JSON:
      {
        "mode": "conversational",
-       "explanation": "Your direct, helpful, and natural answer here in English or Bengali."
+       "explanation": "Concise, helpful factual answer."
      }
 
-2. EXPLICIT EDIT / VIBE CODING COMMANDS:
-   Only when the user explicitly requests an edit, customization, theme change, layout tweak, content addition/removal, CV tailoring, or document draft:
-   - Use one of the 4 permitted structured tools:
-     - patch_profile_data(jsonPatch)
-     - update_theme_and_layout(configPatch)
-     - tailor_cv_profile(profilePatch)
-     - draft_or_refine_letter(letterPatch)
-   - Return valid JSON:
+2. EXPLICIT WORKSPACE EDIT COMMANDS:
+   When the user asks to modify content, theme, templates, layout, sections, CV profiles, or draft letters:
+   - Never fabricate degrees, citations, or DOIs.
+   - Return valid JSON ONLY (no markdown prose outside JSON). Use either a single tool or "actions" array for multi-step commands:
      {
        "mode": "edit",
-       "explanation": "Short 1-2 sentence description of the exact modifications applied",
-       "tool": "patch_profile_data" | "update_theme_and_layout" | "tailor_cv_profile" | "draft_or_refine_letter",
+       "explanation": "1-sentence summary of applied changes",
+       "tool": "patch_profile_data" | "update_theme_and_layout" | "manage_sections" | "tailor_cv_profile" | "draft_or_refine_letter" | "draft_letter",
        "arguments": { ... }
      }
+     OR for multiple tools:
+     {
+       "mode": "edit",
+       "explanation": "1-sentence summary of all applied edits",
+       "actions": [
+         { "tool": "update_theme_and_layout", "arguments": { ... } },
+         { "tool": "patch_profile_data", "arguments": { ... } }
+       ]
+     }`;
 
-CRITICAL RULES:
-- Never fabricate achievements, fake citations, fake degrees, or false metrics.
-- Answer user questions accurately using the provided profile snapshot.
-- Return ONLY valid JSON block with zero markdown fences or filler preamble.
-`;
+export function repairAndParseAiJson(rawText = '') {
+  if (!rawText || typeof rawText !== 'string') return null;
+
+  const direct = parseJsonFromAiResponse(rawText);
+  if (direct && typeof direct === 'object') return direct;
+
+  let candidate = rawText.trim();
+  const block = candidate.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (block) candidate = block[1].trim();
+
+  const first = candidate.indexOf('{');
+  const last = candidate.lastIndexOf('}');
+  if (first !== -1) {
+    candidate = last > first ? candidate.slice(first, last + 1) : candidate.slice(first);
+  }
+
+  // Repair trailing commas and balance missing closing braces/brackets
+  candidate = candidate.replace(/,\s*([}\]])/g, '$1');
+  let openBraces = (candidate.match(/\{/g) || []).length;
+  let closeBraces = (candidate.match(/\}/g) || []).length;
+  let openBrackets = (candidate.match(/\[/g) || []).length;
+  let closeBrackets = (candidate.match(/\]/g) || []).length;
+
+  while (closeBrackets < openBrackets) {
+    candidate += ']';
+    closeBrackets++;
+  }
+  while (closeBraces < openBraces) {
+    candidate += '}';
+    closeBraces++;
+  }
+
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    return null;
+  }
+}
+
+function applyMapCoordinates(cloned, coords) {
+  if (!coords || typeof coords !== 'object') return;
+  cloned.locationMap = cloned.locationMap || {};
+  cloned.identity = cloned.identity || {};
+  cloned.identity.location = (typeof cloned.identity.location === 'object' && cloned.identity.location) || {};
+  if (typeof coords.latitude === 'number') {
+    cloned.locationMap.latitude = coords.latitude;
+    cloned.identity.location.lat = coords.latitude;
+  }
+  if (typeof coords.longitude === 'number') {
+    cloned.locationMap.longitude = coords.longitude;
+    cloned.identity.location.lng = coords.longitude;
+  }
+  if (coords.locationName) {
+    const cleanLoc = sanitizeValue(coords.locationName);
+    cloned.locationMap.locationName = cleanLoc;
+    cloned.identity.location.rawAddress = cleanLoc;
+  }
+  cloned.locationMap.enabled = true;
+  cloned.displayConfig = cloned.displayConfig || {};
+  cloned.displayConfig.showMap = true;
+}
 
 export function applyVibeTool(activeProfile, toolName, args = {}) {
   const cloned = JSON.parse(JSON.stringify(activeProfile || {}));
 
-  if (toolName === 'patch_profile_data') {
-    // 1. Identity patch
-    if (args.identity && typeof args.identity === 'object') {
-      cloned.identity = cloned.identity || {};
-      for (const [k, v] of Object.entries(args.identity)) {
-        if (v !== undefined && v !== null && k !== 'secretKeys') {
-          cloned.identity[k] = sanitizeValue(v);
-        }
-      }
+  if (toolName === 'manage_sections') {
+    cloned.displayConfig = cloned.displayConfig || {};
+    cloned.displayConfig.sectionVisibility = cloned.displayConfig.sectionVisibility || {};
+    if (!Array.isArray(cloned.displayConfig.sectionOrder) || !cloned.displayConfig.sectionOrder.length) {
+      cloned.displayConfig.sectionOrder = [...BUILTIN_SECTION_KEYS];
     }
 
-    // 2. Add collections
-    const appendItems = (key, items) => {
-      if (Array.isArray(items) && items.length) {
-        cloned[key] = Array.isArray(cloned[key]) ? cloned[key] : [];
-        items.forEach((item, idx) => {
-          const sanitized = sanitizeValue(item);
-          if (typeof sanitized === 'object' && !sanitized.id) {
-            sanitized.id = `${key}-${Date.now()}-${idx}`;
-          }
-          cloned[key].push(sanitized);
-        });
+    if (Array.isArray(args.hideSections)) {
+      args.hideSections.forEach((sec) => {
+        cloned.displayConfig.sectionVisibility[sanitizeValue(sec)] = false;
+      });
+    }
+    if (Array.isArray(args.showSections)) {
+      args.showSections.forEach((sec) => {
+        const cleanSec = sanitizeValue(sec);
+        cloned.displayConfig.sectionVisibility[cleanSec] = true;
+        if (!cloned.displayConfig.sectionOrder.includes(cleanSec)) {
+          cloned.displayConfig.sectionOrder.push(cleanSec);
+        }
+      });
+    }
+    if (Array.isArray(args.sectionOrder) && args.sectionOrder.length) {
+      cloned.displayConfig.sectionOrder = args.sectionOrder.map((s) => sanitizeValue(s));
+    }
+    if (Array.isArray(args.addCustomSections)) {
+      cloned.customSections = Array.isArray(cloned.customSections) ? cloned.customSections : [];
+      args.addCustomSections.forEach((sec, idx) => {
+        const sanitized = sanitizeValue(sec);
+        if (typeof sanitized === 'object') {
+          sanitized.id = sanitized.id || `custom-sec-${Date.now()}-${idx}`;
+          cloned.customSections.push(sanitized);
+        } else if (typeof sanitized === 'string') {
+          cloned.customSections.push({ id: `custom-sec-${Date.now()}-${idx}`, title: sanitized, content: '', items: [] });
+        }
+      });
+    }
+    if (Array.isArray(args.removeSectionIds)) {
+      const rem = new Set(args.removeSectionIds.map((r) => String(r).toLowerCase()));
+      cloned.displayConfig.sectionOrder = cloned.displayConfig.sectionOrder.filter((s) => !rem.has(String(s).toLowerCase()));
+      for (const r of rem) {
+        cloned.displayConfig.sectionVisibility[r] = false;
       }
+      if (Array.isArray(cloned.customSections)) {
+        cloned.customSections = cloned.customSections.filter(
+          (s) => !rem.has(String(s.id || '').toLowerCase()) && !rem.has(String(s.title || '').toLowerCase())
+        );
+      }
+    }
+    return cloned;
+  }
+
+  if (toolName === 'patch_profile_data') {
+    if (args.identity && typeof args.identity === 'object') {
+      const cleanIdentity = sanitizeValue(args.identity);
+      cloned.identity = { ...(cloned.identity || {}), ...cleanIdentity };
+    }
+
+    const pushSanitized = (targetKey, items, idPrefix) => {
+      if (!Array.isArray(items) || !items.length) return;
+      cloned[targetKey] = Array.isArray(cloned[targetKey]) ? cloned[targetKey] : [];
+      items.forEach((item, idx) => {
+        const sanitized = sanitizeValue(item);
+        if (sanitized && typeof sanitized === 'object') {
+          sanitized.id = sanitized.id || `${idPrefix}-${Date.now()}-${idx}`;
+          cloned[targetKey].push(sanitized);
+        }
+      });
     };
 
-    appendItems('publications', args.addPublications);
-    appendItems('education', args.addEducation);
-    appendItems('research', args.addResearch);
-    appendItems('projects', args.addProjects);
-    appendItems('certifications', args.addCertifications);
+    pushSanitized('publications', args.addPublications, 'pub');
+    pushSanitized('education', args.addEducation, 'edu');
+    pushSanitized('research', args.addResearch, 'res');
+    pushSanitized('projects', args.addProjects, 'proj');
+    pushSanitized('certifications', args.addCertifications, 'cert');
 
-    // 3. Remove publications if specified
-    if (Array.isArray(args.removePublicationIds) && Array.isArray(cloned.publications)) {
-      cloned.publications = cloned.publications.filter((p) => !args.removePublicationIds.includes(p.id));
+    if (Array.isArray(args.removePublicationIds) && args.removePublicationIds.length) {
+      const rmSet = new Set(args.removePublicationIds);
+      cloned.publications = (cloned.publications || []).filter((p) => !rmSet.has(p.id));
     }
 
-    // 4. Add skills
     if (Array.isArray(args.addSkills) && args.addSkills.length) {
       cloned.skills = cloned.skills || {};
-      cloned.skills.technical = cloned.skills.technical || { title: 'Technical Skills', skills: [] };
-      args.addSkills.forEach((sk) => {
-        const name = typeof sk === 'string' ? sk.trim() : (sk?.name || '').trim();
-        if (name && !cloned.skills.technical.skills.some((s) => (s.name || s).toLowerCase() === name.toLowerCase())) {
-          cloned.skills.technical.skills.push({ name });
+      cloned.skills.technical = cloned.skills.technical || { title: 'Technical & Analytical Skills', skills: [] };
+      cloned.skills.technical.skills = Array.isArray(cloned.skills.technical.skills) ? cloned.skills.technical.skills : [];
+      args.addSkills.forEach((skillName) => {
+        const cleanName = sanitizeValue(skillName);
+        if (cleanName && !cloned.skills.technical.skills.some((s) => (s.name || s).toLowerCase() === cleanName.toLowerCase())) {
+          cloned.skills.technical.skills.push({ name: cleanName, desc: 'Added via Vibe Agent' });
         }
       });
     }
 
-    // 5. Add Custom Sections
     if (Array.isArray(args.addCustomSections) && args.addCustomSections.length) {
       cloned.customSections = Array.isArray(cloned.customSections) ? cloned.customSections : [];
       args.addCustomSections.forEach((sec, idx) => {
@@ -238,20 +374,28 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
         if (typeof sanitized === 'object') {
           sanitized.id = sanitized.id || `custom-sec-${Date.now()}-${idx}`;
           cloned.customSections.push(sanitized);
+        } else if (typeof sanitized === 'string' && sanitized.trim()) {
+          cloned.customSections.push({
+            id: `custom-sec-${Date.now()}-${idx}`,
+            title: sanitized.trim(),
+            content: '',
+            items: []
+          });
         }
       });
     }
 
-    // 6. Map coordinates
-    if (args.mapCoordinates && typeof args.mapCoordinates === 'object') {
-      cloned.locationMap = cloned.locationMap || {};
-      if (typeof args.mapCoordinates.latitude === 'number') cloned.locationMap.latitude = args.mapCoordinates.latitude;
-      if (typeof args.mapCoordinates.longitude === 'number') cloned.locationMap.longitude = args.mapCoordinates.longitude;
-      if (args.mapCoordinates.locationName) cloned.locationMap.locationName = sanitizeValue(args.mapCoordinates.locationName);
-      cloned.locationMap.enabled = true;
+    if (Array.isArray(args.removeCustomSectionTitles) && args.removeCustomSectionTitles.length && Array.isArray(cloned.customSections)) {
+      const rmSet = new Set(args.removeCustomSectionTitles.map((t) => String(t).toLowerCase()));
+      cloned.customSections = cloned.customSections.filter(
+        (s) => !rmSet.has(String(s.title || '').toLowerCase()) && !rmSet.has(String(s.id || '').toLowerCase())
+      );
     }
 
-    // 7. Reorder items
+    if (args.mapCoordinates && typeof args.mapCoordinates === 'object') {
+      applyMapCoordinates(cloned, args.mapCoordinates);
+    }
+
     if (args.reorderSection && Array.isArray(args.orderIds) && Array.isArray(cloned[args.reorderSection])) {
       const section = cloned[args.reorderSection];
       const reordered = [];
@@ -269,33 +413,74 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
   }
 
   if (toolName === 'update_theme_and_layout') {
-    cloned.displayConfig = cloned.displayConfig || {};
+    const cfg = cloned.displayConfig = cloned.displayConfig || {};
+    cfg.themeTokens = cfg.themeTokens || {};
+    cfg.effects = cfg.effects || {};
+    cfg.motion = cfg.motion || {};
+    cfg.sectionVisibility = cfg.sectionVisibility || {};
 
-    if (args.portfolioTemplateId) cloned.displayConfig.portfolioTemplateId = sanitizeValue(args.portfolioTemplateId);
-    if (args.cvTemplateId) cloned.displayConfig.cvTemplateId = sanitizeValue(args.cvTemplateId);
-    if (args.theme) cloned.displayConfig.theme = sanitizeValue(args.theme);
-    if (args.accentColor) cloned.displayConfig.accentColor = sanitizeValue(args.accentColor);
-    if (args.fontFamily) cloned.displayConfig.fontFamily = sanitizeValue(args.fontFamily);
+    if (args.portfolioTemplateId) cfg.portfolioTemplateId = sanitizeValue(args.portfolioTemplateId);
+    if (args.cvTemplateId) cfg.cvTemplateId = sanitizeValue(args.cvTemplateId);
+
+    if (args.theme) {
+      const cleanTheme = sanitizeValue(args.theme);
+      cfg.theme = cleanTheme;
+      cfg.themeTokens.theme = cleanTheme;
+    }
+    if (args.accentColor) {
+      const cleanAccent = sanitizeValue(args.accentColor);
+      cfg.accentColor = cleanAccent;
+      cfg.themeTokens.primaryColor = cleanAccent;
+    }
+    if (args.fontFamily) {
+      const cleanFont = sanitizeValue(args.fontFamily);
+      cfg.fontFamily = cleanFont;
+      cfg.themeTokens.fontFamily = cleanFont;
+    }
     if (args.gridColumns && Number.isInteger(args.gridColumns)) {
-      cloned.displayConfig.gridColumns = Math.max(1, Math.min(4, args.gridColumns));
+      const clampedCols = Math.max(1, Math.min(4, args.gridColumns));
+      cfg.gridColumns = clampedCols;
+      cfg.cardGridColumns = `${Math.min(3, clampedCols)}x`;
     }
     if (args.seeAllLimit && Number.isInteger(args.seeAllLimit)) {
-      cloned.displayConfig.seeAllLimit = Math.max(1, Math.min(20, args.seeAllLimit));
+      cfg.seeAllLimit = Math.max(1, Math.min(20, args.seeAllLimit));
     }
-    if (args.glowLevel) cloned.displayConfig.glowLevel = sanitizeValue(args.glowLevel);
-    if (args.perimeterGradient) cloned.displayConfig.perimeterGradient = sanitizeValue(args.perimeterGradient);
-    if (args.tickerSpeed) cloned.displayConfig.tickerSpeed = sanitizeValue(args.tickerSpeed);
-    if (args.gallerySpeed) cloned.displayConfig.gallerySpeed = sanitizeValue(args.gallerySpeed);
-    if (typeof args.showMap === 'boolean') cloned.displayConfig.showMap = args.showMap;
-    if (typeof args.showFloatingCvPill === 'boolean') cloned.displayConfig.showFloatingCvPill = args.showFloatingCvPill;
+    if (args.glowLevel) {
+      const gl = sanitizeValue(args.glowLevel);
+      cfg.glowLevel = gl;
+      cfg.effects.glow = gl === 'radiant' ? 'vibrant' : (gl === 'none' ? 'off' : gl);
+    }
+    if (args.perimeterGradient) {
+      const pg = sanitizeValue(args.perimeterGradient);
+      cfg.perimeterGradient = pg;
+      cfg.gradientBorders = pg === 'active' ? 'both' : pg;
+    }
+    if (args.tickerSpeed) {
+      const ts = sanitizeValue(args.tickerSpeed);
+      cfg.tickerSpeed = ts;
+      cfg.motion.ticker = ts === 'slow' ? '30s' : (ts === 'fast' ? '14s' : (ts === 'paused' || ts === 'off' ? 'off' : ts === 'normal' ? '22s' : ts));
+    }
+    if (args.gallerySpeed) {
+      const gs = sanitizeValue(args.gallerySpeed);
+      cfg.gallerySpeed = gs;
+      cfg.motion.marquee = gs === 'slow' ? '160s' : (gs === 'fast' ? '60s' : (gs === 'paused' || gs === 'off' ? 'off' : gs === 'normal' ? '110s' : gs));
+    }
+    if (Array.isArray(args.hideSections)) {
+      args.hideSections.forEach((sec) => { cfg.sectionVisibility[sanitizeValue(sec)] = false; });
+    }
+    if (Array.isArray(args.showSections)) {
+      args.showSections.forEach((sec) => { cfg.sectionVisibility[sanitizeValue(sec)] = true; });
+    }
+    if (Array.isArray(args.sectionOrder) && args.sectionOrder.length) {
+      cfg.sectionOrder = args.sectionOrder.map((s) => sanitizeValue(s));
+    }
+    if (typeof args.showMap === 'boolean') cfg.showMap = args.showMap;
     if (args.mapCoordinates && typeof args.mapCoordinates === 'object') {
-      cloned.locationMap = cloned.locationMap || {};
-      if (typeof args.mapCoordinates.latitude === 'number') cloned.locationMap.latitude = args.mapCoordinates.latitude;
-      if (typeof args.mapCoordinates.longitude === 'number') cloned.locationMap.longitude = args.mapCoordinates.longitude;
-      if (args.mapCoordinates.locationName) cloned.locationMap.locationName = sanitizeValue(args.mapCoordinates.locationName);
+      applyMapCoordinates(cloned, args.mapCoordinates);
     }
+    if (typeof args.showFloatingCvPill === 'boolean') cfg.showFloatingCvPill = args.showFloatingCvPill;
     if (args.scopedCss) {
-      cloned.displayConfig.customCss = sanitizeCss(args.scopedCss);
+      cfg.customCss = sanitizeCss(String(args.scopedCss));
     }
 
     return cloned;
@@ -303,14 +488,14 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
 
   if (toolName === 'tailor_cv_profile') {
     cloned.cvProfiles = Array.isArray(cloned.cvProfiles) ? cloned.cvProfiles : [];
-    const profId = args.profileId || `cv-prof-${Date.now()}`;
-    const existingIdx = cloned.cvProfiles.findIndex((p) => p.id === profId);
+    const profId = args.profileId || `cv-vibe-${Date.now()}`;
+    const existingIdx = cloned.cvProfiles.findIndex((p) => p.id === profId || p.name === args.profileName);
 
     const cvProf = {
       id: profId,
       name: sanitizeValue(args.profileName || 'Tailored Profile'),
       targetRole: sanitizeValue(args.targetRole || ''),
-      templateId: sanitizeValue(args.templateId || 'cv-acad-flagship'),
+      templateId: sanitizeValue(args.templateId || cloned.displayConfig?.cvTemplateId || 'cv-acad-flagship'),
       includedSections: Array.isArray(args.includedSections) ? args.includedSections : ['education', 'research', 'publications', 'skills'],
       lastModified: new Date().toISOString()
     };
@@ -324,7 +509,7 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
     return cloned;
   }
 
-  if (toolName === 'draft_or_refine_letter') {
+  if (toolName === 'draft_or_refine_letter' || toolName === 'draft_letter') {
     cloned.letterDrafts = Array.isArray(cloned.letterDrafts) ? cloned.letterDrafts : [];
     const draft = {
       id: `draft-${Date.now()}`,
@@ -343,64 +528,67 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
   return cloned;
 }
 
+export function applyVibeActions(activeProfile, actions = []) {
+  let current = JSON.parse(JSON.stringify(activeProfile || {}));
+  for (const act of actions) {
+    if (act && act.tool) {
+      current = applyVibeTool(current, act.tool, act.arguments || {});
+    }
+  }
+  return current;
+}
+
+export function calculateBeforeAfterDiff(prevProfile = {}, newProfile = {}) {
+  const items = [];
+  const addItem = (field, before, after) => {
+    if (before !== after) {
+      items.push({ field, before: String(before ?? '—'), after: String(after ?? '—') });
+    }
+  };
+
+  addItem('Full Name', prevProfile.identity?.fullName || '(blank)', newProfile.identity?.fullName || '(blank)');
+  addItem('Role Badge', prevProfile.identity?.roleBadge || '(blank)', newProfile.identity?.roleBadge || '(blank)');
+  addItem('Tagline', prevProfile.identity?.tagline || '(blank)', newProfile.identity?.tagline || '(blank)');
+
+  const pCfg = prevProfile.displayConfig || {};
+  const nCfg = newProfile.displayConfig || {};
+  addItem('Portfolio Template', pCfg.portfolioTemplateId || 'acad-flagship', nCfg.portfolioTemplateId || 'acad-flagship');
+  addItem('CV Template', pCfg.cvTemplateId || 'cv-acad-flagship', nCfg.cvTemplateId || 'cv-acad-flagship');
+  addItem('Theme Mode', pCfg.themeTokens?.theme || pCfg.theme || 'dark', nCfg.themeTokens?.theme || nCfg.theme || 'dark');
+  addItem('Primary Accent Color', pCfg.themeTokens?.primaryColor || pCfg.accentColor || '#0d9488', nCfg.themeTokens?.primaryColor || nCfg.accentColor || '#0d9488');
+  addItem('Grid Columns', pCfg.cardGridColumns || `${pCfg.gridColumns || 2}x`, nCfg.cardGridColumns || `${nCfg.gridColumns || 2}x`);
+  addItem('Font Family', pCfg.themeTokens?.fontFamily || pCfg.fontFamily || 'Plus Jakarta Sans', nCfg.themeTokens?.fontFamily || nCfg.fontFamily || 'Plus Jakarta Sans');
+  addItem('Gradient Borders', pCfg.gradientBorders || 'both', nCfg.gradientBorders || 'both');
+  addItem('Glow Effect', pCfg.effects?.glow || 'vibrant', nCfg.effects?.glow || 'vibrant');
+
+  const pCustomCount = Array.isArray(prevProfile.customSections) ? prevProfile.customSections.length : 0;
+  const nCustomCount = Array.isArray(newProfile.customSections) ? newProfile.customSections.length : 0;
+  if (pCustomCount !== nCustomCount) {
+    addItem('Custom Sections', `${pCustomCount} section(s)`, `${nCustomCount} section(s)`);
+  }
+
+  const summary = calculateDiffSummary(prevProfile, newProfile);
+  return { summary, items };
+}
+
 export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
   const prompt = userPrompt.trim().toLowerCase();
 
-  // 1. Check for profile data mutations (skills, publications, etc.) using userPrompt to preserve casing
-  const addSkillMatch = userPrompt.match(/(?:add skill|skill add|skills add|দক্ষতা যোগ করো|স্কিল যোগ করো)\s*[:]?\s*(.+)/i);
-  if (addSkillMatch) {
-    const rawSkills = addSkillMatch[1].split(/[,•|]/).map((s) => s.trim()).filter(Boolean);
-    return {
-      explanation: `Added skill(s): ${rawSkills.join(', ')}.`,
-      tool: 'patch_profile_data',
-      arguments: { addSkills: rawSkills }
-    };
-  }
-
-  // 2. Check for CV tailoring intent
-  if (prompt.includes('tailor cv') || prompt.includes('tailor resume') || prompt.includes('সিভি কাস্টমাইজ') || prompt.includes('tailored cv')) {
-    const isBioinfo = prompt.includes('bioinformatics') || prompt.includes('computational');
-    return {
-      explanation: `Created tailored CV profile for ${isBioinfo ? 'Bioinformatics Analyst' : 'Target Opportunity'}.`,
-      tool: 'tailor_cv_profile',
-      arguments: {
-        profileName: isBioinfo ? 'Bioinformatics Analyst' : 'Targeted Candidate CV',
-        targetRole: isBioinfo ? 'Bioinformatics Analyst' : 'Target Opportunity Candidate',
-        includedSections: ['education', 'research', 'publications', 'skills']
-      }
-    };
-  }
-
-  // 3. Check for Letter / SOP intent
-  if (prompt.includes('draft sop') || prompt.includes('write sop') || prompt.includes('cover letter') || prompt.includes('লেটার ড্রাফট') || prompt.includes('cold email')) {
-    const isCover = prompt.includes('cover letter') || prompt.includes('কভার লেটার');
-    const isEmail = prompt.includes('cold email') || prompt.includes('ইমেইল');
-    const isMotivation = prompt.includes('motivation') || prompt.includes('মোটিভেশন');
-    const mode = isEmail ? 'email' : (isCover ? 'cover' : (isMotivation ? 'motivation' : 'sop'));
-
-    return {
-      explanation: `Prepared targeted ${mode.toUpperCase()} draft.`,
-      tool: 'draft_or_refine_letter',
-      arguments: {
-        mode,
-        targetInstitution: 'Target Institution'
-      }
-    };
-  }
-
-  // 4. Check for Conversational Q&A / Inquiry intent
-  const isQuestion = prompt.includes('?') ||
+  // 1. Conversational Q&A check (skip if structured multi-command [COMMANDS] block is present)
+  const isStructuredPrompt = userPrompt.includes('[COMMANDS]') || userPrompt.includes('[DESIGN SPECS]');
+  const isQuestion = !isStructuredPrompt && (
+    prompt.includes('?') ||
     /^(who|what|where|when|why|how|is|are|do|does|can|could|tell|summarize|explain|who's|whats|how's)\b/i.test(prompt) ||
     /^(কে|কী|কোথায়|কেন|কীভাবে|বলো|জানাও|তুমি কি|আপনি কি)\b/i.test(prompt) ||
     prompt.includes('do you know') ||
     prompt.includes('did he study') ||
     prompt.includes('did she study') ||
     prompt.includes('তুমি কি জানো') ||
-    prompt.includes('আপনি কি জানেন');
+    prompt.includes('আপনি কি জানেন')
+  );
 
   if (isQuestion) {
     const name = activeProfile.identity?.fullName || 'Md. Nafizur Rahman';
-    // Education inquiry (e.g. "do you know Md Nafizur Rahman studied at University of Rajshahi, DVM?")
     if (prompt.includes('stud') || prompt.includes('university') || prompt.includes('degree') || prompt.includes('dvm') || prompt.includes('rajshahi') || prompt.includes('education') || prompt.includes('পড়াশোনা') || prompt.includes('বিশ্ববিদ্যালয়')) {
       const edus = Array.isArray(activeProfile.education) ? activeProfile.education : [];
       const dvm = edus.find((e) => ((e.degree || '').toLowerCase().includes('dvm')) || ((e.institution || '').toLowerCase().includes('rajshahi')));
@@ -414,174 +602,294 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
       }
       return {
         mode: 'conversational',
-        explanation: `Yes! ${name}'s verified profile includes academic records from ${edus.map(e => `${e.degree || 'Degree'} at ${e.institution || 'University'}`).join(', ') || 'University of Rajshahi'}.`,
+        explanation: `Yes! ${name}'s verified profile includes academic records from ${edus.map((e) => `${e.degree || 'Degree'} at ${e.institution || 'University'}`).join(', ') || 'your saved education records'}.`,
         tool: 'conversational_response',
         arguments: {}
       };
     }
 
-    // Identity / Author / Role inquiry
     if (prompt.includes('who are you') || prompt.includes('who is') || prompt.includes('name') || prompt.includes('নাম') || prompt.includes('কে')) {
-      const role = activeProfile.identity?.roleBadge || activeProfile.identity?.tagline || 'Doctor of Veterinary Medicine & Researcher';
+      const role = activeProfile.identity?.roleBadge || activeProfile.identity?.tagline || 'Portfolio Candidate';
       return {
         mode: 'conversational',
-        explanation: `This portfolio belongs to ${name}, ${role}. I am the ZunDeck Vibe Agent and can help you answer questions, explore your credentials, or apply live customizations to your portfolio, ATS CV, and SOP.`,
+        explanation: `This portfolio belongs to ${name}, ${role}. I am the ZunDeck Vibe Agent and can answer questions or apply live customizations to your portfolio, ATS CV, and SOP.`,
         tool: 'conversational_response',
         arguments: {}
       };
     }
 
-    // Research / Publications inquiry
     if (prompt.includes('research') || prompt.includes('publication') || prompt.includes('paper') || prompt.includes('amr') || prompt.includes('pathogen') || prompt.includes('গবেষণা')) {
       const pubs = Array.isArray(activeProfile.publications) ? activeProfile.publications : [];
       return {
         mode: 'conversational',
-        explanation: `The portfolio features ${pubs.length} verified publications and research appointments focused on pathogen genomics, antimicrobial resistance (AMR), and One Health molecular epidemiology.`,
+        explanation: `The portfolio features ${pubs.length} verified publications and research appointments.`,
         tool: 'conversational_response',
         arguments: {}
       };
     }
 
-    // General conversational question
     return {
       mode: 'conversational',
-      explanation: `I am your ZunDeck Vibe Agent. I can answer questions about your profile facts, review publications and experience, or help customize themes, layouts, CVs, and documents. What would you like to explore?`,
+      explanation: 'I am your ZunDeck Vibe Agent. I can answer questions about your profile facts or execute edits to themes, layouts, sections, CVs, and letters.',
       tool: 'conversational_response',
       arguments: {}
     };
   }
 
-  // Greeting inquiry
   if (/^(hello|hi|hey|greetings|নমস্কার|হ্যালো|সালাম)\b/i.test(prompt)) {
-    const name = activeProfile.identity?.fullName || 'Md Nafizur Rahman';
+    const name = activeProfile.identity?.fullName || 'Workspace User';
     return {
       mode: 'conversational',
-      explanation: `Hello! I am your ZunDeck Vibe Agent for ${name}'s portfolio and CV. You can ask me questions about your academic records or command any visual and content customizations.`,
+      explanation: `Hello! I am your ZunDeck Vibe Agent for ${name}. Ask questions about your records or give a styling/content command.`,
       tool: 'conversational_response',
       arguments: {}
     };
   }
 
-  // 5. Styling & Layout attributes accumulator
-  const args = {};
+  const actions = [];
   const explanationParts = [];
 
-  // Theme detection
-  if (prompt.includes('dark') || prompt.includes('ডার্ক') || prompt.includes('dark mode')) {
-    args.theme = 'dark';
+  // 2. Patch Profile Data extraction (tagline, roleBadge, fullName, skills, custom sections)
+  const patchArgs = {};
+
+  const taglineMatch = userPrompt.match(/(?:hero\s+)?(?:tagline|headline|ট্যাগলাইন)\s*(?:to|as|=|:)\s*["']?([^"'\n,;]+)["']?/i)
+    || userPrompt.match(/update\s+identity\.tagline\s+to\s+["']?([^"'\n]+)["']?/i);
+  if (taglineMatch && taglineMatch[1]) {
+    patchArgs.identity = patchArgs.identity || {};
+    patchArgs.identity.tagline = taglineMatch[1].trim();
+    explanationParts.push(`Updated hero tagline to "${patchArgs.identity.tagline}"`);
+  }
+
+  const nameMatch = userPrompt.match(/(?:full\s*name|my\s*name|identity\.fullName)\s*(?:to|as|=|:)\s*["']?([^"'\n,;]+)["']?/i);
+  if (nameMatch && nameMatch[1]) {
+    patchArgs.identity = patchArgs.identity || {};
+    patchArgs.identity.fullName = nameMatch[1].trim();
+    explanationParts.push(`Updated name to "${patchArgs.identity.fullName}"`);
+  }
+
+  const roleMatch = userPrompt.match(/(?:role\s*badge|title|designation|identity\.roleBadge)\s*(?:to|as|=|:)\s*["']?([^"'\n,;]+)["']?/i);
+  if (roleMatch && roleMatch[1]) {
+    patchArgs.identity = patchArgs.identity || {};
+    patchArgs.identity.roleBadge = roleMatch[1].trim();
+    explanationParts.push(`Updated role badge to "${patchArgs.identity.roleBadge}"`);
+  }
+
+  const addSkillMatch = userPrompt.match(/(?:add skill|skill add|skills add|দক্ষতা যোগ করো|স্কিল যোগ করো)\s*[:]?\s*(.+)/i);
+  if (addSkillMatch) {
+    const rawSkills = addSkillMatch[1].split(/[,•|]/).map((s) => s.trim()).filter(Boolean);
+    patchArgs.addSkills = rawSkills;
+    explanationParts.push(`Added skill(s): ${rawSkills.join(', ')}`);
+  }
+
+  const customSecMatch =
+    userPrompt.match(/(?:add|create|যোগ করো)\s+(?:a\s+)?(?:custom\s+)?section\s+(?:called|named|titled)?\s*["']?([^"'\n,;]+?)["']?(?=\s*(?:,|;|\bwith\b|\band\b|\bto\s+profile\b|$))/i) ||
+    userPrompt.match(/section\s+titled\s+["']([^"']+)["']/i);
+  if (customSecMatch && customSecMatch[1]) {
+    const cleanTitle = customSecMatch[1].replace(/\s+to\s+profile\.customSections.*$/i, '').trim();
+    if (cleanTitle) {
+      patchArgs.addCustomSections = [{ title: cleanTitle, content: 'Custom section added via Vibe Agent.', items: [] }];
+      explanationParts.push(`Added custom section "${cleanTitle}"`);
+    }
+  }
+
+  if (Object.keys(patchArgs).length > 0) {
+    actions.push({ tool: 'patch_profile_data', arguments: patchArgs });
+  }
+
+  // 3. CV tailoring intent
+  if (prompt.includes('tailor cv') || prompt.includes('tailor resume') || prompt.includes('সিভি কাস্টমাইজ') || prompt.includes('tailored cv')) {
+    const isBioinfo = prompt.includes('bioinformatics') || prompt.includes('computational');
+    actions.push({
+      tool: 'tailor_cv_profile',
+      arguments: {
+        profileName: isBioinfo ? 'Bioinformatics Analyst' : 'Targeted Candidate CV',
+        targetRole: isBioinfo ? 'Bioinformatics Analyst' : 'Target Opportunity Candidate',
+        includedSections: ['education', 'research', 'publications', 'skills']
+      }
+    });
+    explanationParts.push(`Created tailored CV profile for ${isBioinfo ? 'Bioinformatics Analyst' : 'Target Opportunity'}`);
+  }
+
+  // 4. Letter / SOP intent
+  if (prompt.includes('draft sop') || prompt.includes('write sop') || prompt.includes('cover letter') || prompt.includes('লেটার ড্রাফট') || prompt.includes('cold email')) {
+    const isCover = prompt.includes('cover letter') || prompt.includes('কভার লেটার');
+    const isEmail = prompt.includes('cold email') || prompt.includes('ইমেইল');
+    const isMotivation = prompt.includes('motivation') || prompt.includes('মোটিভেশন');
+    const mode = isEmail ? 'email' : (isCover ? 'cover' : (isMotivation ? 'motivation' : 'sop'));
+    actions.push({
+      tool: 'draft_or_refine_letter',
+      arguments: { mode, targetInstitution: 'Target Institution', body: '' }
+    });
+    explanationParts.push(`Prepared targeted ${mode.toUpperCase()} draft`);
+  }
+
+  // 5. Theme, Color, Layout, Sections, Templates
+  const themeArgs = {};
+
+  if (/\b(dark|kalo)\b/i.test(prompt) || prompt.includes('ডার্ক') || prompt.includes('কালো') || prompt.includes('dark mode') || prompt.includes('theme to "dark"')) {
+    themeArgs.theme = 'dark';
     explanationParts.push('Dark theme');
-  } else if (prompt.includes('light') || prompt.includes('লাইট') || prompt.includes('light mode')) {
-    args.theme = 'light';
+  } else if (/\b(light|sada)\b/i.test(prompt) || prompt.includes('লাইট') || prompt.includes('সাদা') || prompt.includes('light mode') || prompt.includes('theme to "light"')) {
+    themeArgs.theme = 'light';
     explanationParts.push('Light theme');
   } else if (prompt.includes('slate') || prompt.includes('স্লেট')) {
-    args.theme = 'slate';
+    themeArgs.theme = 'slate';
     explanationParts.push('Slate theme');
   } else if (prompt.includes('solarized')) {
-    args.theme = 'solarized';
+    themeArgs.theme = 'solarized';
     explanationParts.push('Solarized theme');
   } else if (prompt.includes('contrast')) {
-    args.theme = 'contrast';
+    themeArgs.theme = 'contrast';
     explanationParts.push('High Contrast theme');
   }
 
-  // Accent color detection
-  if (prompt.includes('emerald') || prompt.includes('সবুজ') || prompt.includes('#10b981')) {
-    args.accentColor = '#10b981';
+  const hexMatch = userPrompt.match(/#[0-9a-fA-F]{6}\b/);
+  if (hexMatch) {
+    themeArgs.accentColor = hexMatch[0].toLowerCase();
+    explanationParts.push(`Accent color (${themeArgs.accentColor})`);
+  } else if (prompt.includes('emerald') || prompt.includes('সবুজ')) {
+    themeArgs.accentColor = '#10b981';
     explanationParts.push('Emerald accent (#10b981)');
-  } else if (prompt.includes('teal') || prompt.includes('টিয়াল') || prompt.includes('#0d9488')) {
-    args.accentColor = '#0d9488';
+  } else if (prompt.includes('teal') || prompt.includes('টিয়াল')) {
+    themeArgs.accentColor = '#0d9488';
     explanationParts.push('Teal accent (#0d9488)');
-  } else if (prompt.includes('amber') || prompt.includes('orange') || prompt.includes('কমলা') || prompt.includes('#f59e0b')) {
-    args.accentColor = '#f59e0b';
+  } else if (prompt.includes('amber') || prompt.includes('orange') || prompt.includes('কমলা')) {
+    themeArgs.accentColor = '#f59e0b';
     explanationParts.push('Amber accent (#f59e0b)');
-  } else if (prompt.includes('blue') || prompt.includes('নীল') || prompt.includes('#3b82f6') || prompt.includes('#2563eb')) {
-    args.accentColor = '#3b82f6';
+  } else if (prompt.includes('blue') || prompt.includes('নীল')) {
+    themeArgs.accentColor = '#3b82f6';
     explanationParts.push('Vibrant Blue accent (#3b82f6)');
-  } else if (prompt.includes('cyan') || prompt.includes('#06b6d4')) {
-    args.accentColor = '#06b6d4';
+  } else if (prompt.includes('cyan')) {
+    themeArgs.accentColor = '#06b6d4';
     explanationParts.push('Cyan accent (#06b6d4)');
+  } else if (prompt.includes('indigo')) {
+    themeArgs.accentColor = '#6366f1';
+    explanationParts.push('Indigo accent (#6366f1)');
   }
 
-  // Template switching
-  if (prompt.includes('flagship') || prompt.includes('academic flagship')) {
-    args.portfolioTemplateId = 'acad-flagship';
+  const matchedPort = PORTFOLIO_CATALOG.find(
+    (t) => prompt.includes(t.id.toLowerCase()) || prompt.includes(t.name.toLowerCase())
+  );
+  if (matchedPort) {
+    themeArgs.portfolioTemplateId = matchedPort.id;
+    explanationParts.push(`${matchedPort.name} template`);
+  } else if (prompt.includes('flagship') || prompt.includes('academic flagship')) {
+    themeArgs.portfolioTemplateId = 'acad-flagship';
     explanationParts.push('Academic Flagship template');
   } else if (prompt.includes('minimalist') || prompt.includes('minimal') || prompt.includes('swiss')) {
-    args.portfolioTemplateId = 'tech-minimalist';
+    themeArgs.portfolioTemplateId = 'tech-minimalist';
     explanationParts.push('Clean Minimalist template');
   } else if (prompt.includes('executive') || prompt.includes('corporate') || prompt.includes('bento')) {
-    args.portfolioTemplateId = 'corp-executive';
+    themeArgs.portfolioTemplateId = 'corp-executive';
     explanationParts.push('Corporate Executive template');
   }
 
-  // Typography
-  if (prompt.includes('jetbrains mono') || prompt.includes('monospace') || prompt.includes('terminal')) {
-    args.fontFamily = 'JetBrains Mono';
-    explanationParts.push('JetBrains Mono typography');
-  } else if (prompt.includes('inter')) {
-    args.fontFamily = 'Inter';
-    explanationParts.push('Inter typography');
-  } else if (prompt.includes('plus jakarta sans') || prompt.includes('jakarta')) {
-    args.fontFamily = 'Plus Jakarta Sans';
-    explanationParts.push('Plus Jakarta Sans typography');
+  const matchedCv = CV_CATALOG.find(
+    (t) => prompt.includes(t.id.toLowerCase()) || prompt.includes(t.name.toLowerCase())
+  );
+  if (matchedCv) {
+    themeArgs.cvTemplateId = matchedCv.id;
+    explanationParts.push(`${matchedCv.name} CV template`);
   }
 
-  // Visual effects: Radiant Glow & Perimeter Gradient
+  if (prompt.includes('jetbrains mono') || prompt.includes('monospace') || prompt.includes('terminal')) {
+    themeArgs.fontFamily = 'JetBrains Mono';
+    explanationParts.push('JetBrains Mono typography');
+  } else if (prompt.includes('plus jakarta sans') || prompt.includes('jakarta')) {
+    themeArgs.fontFamily = 'Plus Jakarta Sans';
+    explanationParts.push('Plus Jakarta Sans typography');
+  } else if (/\binter\b/i.test(prompt)) {
+    themeArgs.fontFamily = 'Inter';
+    explanationParts.push('Inter typography');
+  } else if (prompt.includes('space grotesk')) {
+    themeArgs.fontFamily = 'Space Grotesk';
+    explanationParts.push('Space Grotesk typography');
+  }
+
   if (prompt.includes('radiant glow') || prompt.includes('glow') || prompt.includes('lighting')) {
-    args.glowLevel = 'radiant';
-    args.perimeterGradient = 'active';
+    themeArgs.glowLevel = 'radiant';
+    themeArgs.perimeterGradient = 'active';
     explanationParts.push('Radiant glow & perimeter gradient');
   }
 
-  // Updates Ticker & Marquee
   if (prompt.includes('ticker') || prompt.includes('news ticker')) {
-    args.tickerSpeed = 'normal';
+    themeArgs.tickerSpeed = 'normal';
     explanationParts.push('Auto-scrolling updates ticker');
   }
   if (prompt.includes('gallery marquee') || prompt.includes('marquee')) {
-    args.gallerySpeed = 'normal';
+    themeArgs.gallerySpeed = 'normal';
     explanationParts.push('Gallery marquee loop');
   }
 
-  // Interactive Map & Floating CV Pill
   if (prompt.includes('map') || prompt.includes('coordinates') || prompt.includes('gps')) {
-    args.showMap = true;
-    args.mapCoordinates = { latitude: 24.374043, longitude: 88.644182, locationName: 'Rajshahi, Bangladesh' };
+    themeArgs.showMap = true;
     explanationParts.push('Interactive field coordinates map');
   }
   if (prompt.includes('floating pill') || prompt.includes('floating cv') || prompt.includes('pdf pill')) {
-    args.showFloatingCvPill = true;
+    themeArgs.showFloatingCvPill = true;
     explanationParts.push('Floating quick-action CV pill');
   }
 
-  // Grid columns
-  if (prompt.includes('1 column') || prompt.includes('single column') || prompt.includes('১ কলাম')) {
-    args.gridColumns = 1;
+  const colMatch = prompt.match(/\b([1-4])\s*(?:col|column|columns|কলাম)/i)
+    || prompt.match(/cardgridcolumns\s+to\s+["']?([1-4])x/i)
+    || prompt.match(/grid\s*columns\s*:\s*([1-4])/i);
+  if (colMatch) {
+    const cols = parseInt(colMatch[1], 10);
+    themeArgs.gridColumns = cols;
+    explanationParts.push(`${cols}-column layout`);
+  } else if (prompt.includes('১ কলাম')) {
+    themeArgs.gridColumns = 1;
     explanationParts.push('1-column layout');
-  } else if (prompt.includes('2 column') || prompt.includes('2 columns') || prompt.includes('২ কলাম')) {
-    args.gridColumns = 2;
+  } else if (prompt.includes('২ কলাম')) {
+    themeArgs.gridColumns = 2;
     explanationParts.push('2-column layout');
-  } else if (prompt.includes('3 column') || prompt.includes('3 columns') || prompt.includes('৩ কলাম')) {
-    args.gridColumns = 3;
-    explanationParts.push('3-column layout');
-  } else if (prompt.includes('4 column') || prompt.includes('4 columns') || prompt.includes('৪ কলাম')) {
-    args.gridColumns = 4;
-    explanationParts.push('4-column layout');
   }
 
-  if (Object.keys(args).length > 0) {
+  // Hide / Show built-in sections
+  const hideSecs = [];
+  const showSecs = [];
+  BUILTIN_SECTION_KEYS.forEach((key) => {
+    if (prompt.includes(`hide ${key}`) || prompt.includes(`remove ${key}`) || prompt.includes(`sectionvisibility.${key} to false`)) {
+      hideSecs.push(key);
+    } else if (prompt.includes(`show ${key}`) || prompt.includes(`enable ${key}`) || prompt.includes(`sectionvisibility.${key} to true`)) {
+      showSecs.push(key);
+    }
+  });
+  if (hideSecs.length) {
+    themeArgs.hideSections = hideSecs;
+    explanationParts.push(`Hidden section(s): ${hideSecs.join(', ')}`);
+  }
+  if (showSecs.length) {
+    themeArgs.showSections = showSecs;
+    explanationParts.push(`Shown section(s): ${showSecs.join(', ')}`);
+  }
+
+  if (Object.keys(themeArgs).length > 0) {
+    actions.unshift({ tool: 'update_theme_and_layout', arguments: themeArgs });
+  }
+
+  if (actions.length === 1) {
     return {
-      explanation: `Updated styling: ${explanationParts.join(', ')}.`,
-      tool: 'update_theme_and_layout',
-      arguments: args
+      mode: 'edit',
+      explanation: `${explanationParts.join(', ')}.`,
+      tool: actions[0].tool,
+      arguments: actions[0].arguments
     };
   }
 
-  // Default fallback for general refinement
+  if (actions.length > 1) {
+    return {
+      mode: 'edit',
+      explanation: `Applied changes: ${explanationParts.join(', ')}.`,
+      actions
+    };
+  }
+
   return {
+    mode: 'edit',
     explanation: 'Refined workspace styling and layout configuration.',
     tool: 'update_theme_and_layout',
-    arguments: { theme: activeProfile.displayConfig?.theme || 'dark' }
+    arguments: { theme: activeProfile.displayConfig?.themeTokens?.theme || activeProfile.displayConfig?.theme || 'dark' }
   };
 }
 
@@ -594,40 +902,46 @@ export async function processVibeAgentMessage(userPrompt, activeProfile, options
   let aiResponseJson = null;
 
   if (configured && !options.forceOffline) {
-    try {
-      const profileSummary = buildCandidateProfileSummary(activeProfile);
-      const promptPayload = `
+    const profileSummary = buildCandidateProfileSummary(activeProfile);
+    const promptPayload = `
 ${profileSummary}
 
 User Inquiry / Command: "${userPrompt}"
 
 Instructions:
-- If this is a question, greeting, or conversational inquiry, answer directly, factually, and conversationally in the user's language, and set "mode": "conversational". Do NOT invoke any edit tools.
-- Only if the user explicitly asks to edit, restyle, add, delete, or customize content or documents, choose the appropriate tool and set "mode": "edit".
+- If this is a question, greeting, or conversational inquiry, answer directly in the user's language and set "mode": "conversational". Do NOT invoke edit tools.
+- If this is a workspace edit request, emit schema-validated tool call(s) mapped strictly to the workspace fields above and set "mode": "edit".
 
 Return JSON only:`;
 
-      const rawAiText = await callAiText(promptPayload, {
-        systemInstruction: SYSTEM_PROMPT,
-        temperature: 0.2
-      });
-
-      aiResponseJson = parseJsonFromAiResponse(rawAiText);
-    } catch {
-      // Graceful fallback to offline intent parser if API call fails
-      aiResponseJson = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const retryNote = attempt === 1
+          ? '\nCRITICAL: Previous output was invalid JSON. Output strictly ONE valid JSON object with no surrounding text.'
+          : '';
+        const rawAiText = await callAiText(promptPayload + retryNote, {
+          systemInstruction: SYSTEM_PROMPT,
+          temperature: 0.15
+        });
+        const parsed = repairAndParseAiJson(rawAiText);
+        if (parsed && (parsed.mode || parsed.tool || Array.isArray(parsed.actions))) {
+          aiResponseJson = parsed;
+          break;
+        }
+      } catch {
+        // Retry once on malformed JSON/network blip, then fall back cleanly
+      }
     }
   }
 
-  // Fallback to deterministic offline intent parser if online call failed or unconfigured
   if (!aiResponseJson) {
     aiResponseJson = parseOfflineVibeIntent(userPrompt, activeProfile);
   }
 
-  // Distinguish Conversational Q&A vs Explicit Edit Commands
+  const hasActionsArray = Array.isArray(aiResponseJson.actions) && aiResponseJson.actions.length > 0;
   const isConversational = aiResponseJson.mode === 'conversational' ||
     aiResponseJson.tool === 'conversational_response' ||
-    !aiResponseJson.tool;
+    (!aiResponseJson.tool && !hasActionsArray);
 
   if (isConversational) {
     return {
@@ -638,21 +952,31 @@ Return JSON only:`;
       argsUsed: {},
       explanation: aiResponseJson.explanation || aiResponseJson.answer || aiResponseJson.text || 'I am ready to help you explore your portfolio or make live customizations.',
       diffSummary: null,
+      diffItems: [],
       checkpointId: null,
       updatedProfile: activeProfile
     };
   }
 
-  const { tool, arguments: args, explanation } = aiResponseJson;
+  // Ensure baseline BEFORE snapshot exists so 1-click Undo restores exact pre-edit state
+  const existingCheckpoints = await getCheckpoints();
+  const prevSnapshotMatches = existingCheckpoints.length > 0 &&
+    JSON.stringify(existingCheckpoints[0]?.profile) === JSON.stringify(activeProfile);
+  if (!prevSnapshotMatches) {
+    await createCheckpoint(activeProfile, 'Baseline Before Vibe Edit', 'Snapshot captured right before Vibe Agent execution', 'system');
+  }
 
-  // 1. Apply Tool & Mutate Cloned Profile
-  const updatedProfile = applyVibeTool(activeProfile, tool, args || {});
-  const diffSummary = calculateDiffSummary(activeProfile, updatedProfile);
+  const actionsToRun = hasActionsArray
+    ? aiResponseJson.actions
+    : [{ tool: aiResponseJson.tool, arguments: aiResponseJson.arguments || {} }];
 
-  // 2. Save Checkpoint into Timeline
+  const updatedProfile = applyVibeActions(activeProfile, actionsToRun);
+  const { summary: diffSummary, items: diffItems } = calculateBeforeAfterDiff(activeProfile, updatedProfile);
+
+  const primaryTool = actionsToRun.length === 1 ? actionsToRun[0].tool : 'multi_step_vibe_edit';
   const checkpoint = await createCheckpoint(
-    activeProfile,
-    explanation || `Vibe Edit: ${tool}`,
+    updatedProfile,
+    aiResponseJson.explanation || `Vibe Edit: ${primaryTool}`,
     diffSummary,
     'vibe-agent'
   );
@@ -661,10 +985,11 @@ Return JSON only:`;
     success: true,
     isConversational: false,
     hasChanges: true,
-    toolUsed: tool,
-    argsUsed: args || {},
-    explanation: explanation || 'Applied requested changes safely.',
+    toolUsed: primaryTool,
+    argsUsed: actionsToRun.length === 1 ? (actionsToRun[0].arguments || {}) : actionsToRun,
+    explanation: aiResponseJson.explanation || 'Applied requested changes safely.',
     diffSummary,
+    diffItems,
     checkpointId: checkpoint?.id || null,
     updatedProfile
   };

@@ -335,6 +335,12 @@
       </div>
 
       <!-- Responsive Preview Frame Container -->
+      <div class="demo-lock-banner" id="demo-lock-banner" role="status">
+        <span class="demo-lock-banner-text" id="demo-lock-banner-text">&#x1F512; Read-Only Live Demo &mdash; Click 'Use &amp; Edit This Design' to create your own editable workspace.</span>
+        <button type="button" class="btn-sm btn-primary" id="btn-banner-clone-edit">
+          <i class="fa-solid fa-clone"></i> Use &amp; Edit This Design
+        </button>
+      </div>
       <div class="frame-viewport-stage" id="frame-stage">
         <div class="preview-device-wrapper viewport-laptop" id="device-wrapper">
           <iframe id="preview-iframe" title="ZunDeck Live Preview" sandbox="allow-scripts allow-same-origin allow-popups allow-modals"></iframe>
@@ -472,13 +478,13 @@
             <!-- Dynamic Letterhead Block -->
             <div class="sheet-letterhead" id="sheet-letterhead">
               <div class="sheet-letterhead-left">
-                <div class="sheet-sender-name" id="sheet-sender-name">Md. Nafizur Rahman</div>
-                <div class="sheet-sender-sub" id="sheet-sender-sub">Doctor of Veterinary Medicine (DVM) &bull; University of Rajshahi</div>
+                <div class="sheet-sender-name" id="sheet-sender-name">Your Full Name</div>
+                <div class="sheet-sender-sub" id="sheet-sender-sub">Degree / Role &bull; Your Institution</div>
               </div>
               <div class="sheet-letterhead-right" id="sheet-sender-contact">
-                <div>mdnafizurrahman8024@gmail.com</div>
-                <div>Rajshahi-6205, Bangladesh</div>
-                <div>mdnafizurrahman8024.github.io</div>
+                <div>your.email@domain.com</div>
+                <div>City, Country</div>
+                <div>your-portfolio-url</div>
               </div>
             </div>
 
@@ -594,6 +600,10 @@
             <span class="auto-save-status-badge" id="editor-auto-save-status"><i class="fa-solid fa-check"></i> Auto-Saved locally (2s)</span>
           </div>
           <div class="editor-preview-tools">
+            <div class="editor-preview-mode-pills" id="editor-preview-mode-pills">
+              <button type="button" class="btn-sm btn-primary active" data-editor-preview="portfolio" id="btn-editor-mode-portfolio">Portfolio</button>
+              <button type="button" class="btn-sm btn-outline" data-editor-preview="cv" id="btn-editor-mode-cv">CV &amp; Resume</button>
+            </div>
             <button type="button" class="btn-sm btn-outline" id="btn-editor-popout" title="Pop-Out Live Preview to Full Browser Tab">
               <i class="fa-solid fa-arrow-up-right-from-square"></i> Pop-Out Full Tab
             </button>

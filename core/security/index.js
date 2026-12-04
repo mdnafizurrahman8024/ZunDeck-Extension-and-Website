@@ -12,3 +12,11 @@ export {
   scanForSecrets,
   assertNoSecrets
 } from './secret-scanner.js';
+
+export {
+  DEMO_LOCK_MESSAGE,
+  isProfileDemoMode,
+  getDemoLockHeadCss,
+  getDemoLockOverlayHtml,
+  getDemoLockScript
+} from './demo-lock.js';

@@ -23,3 +23,4 @@ export {
 } from './indexeddb-store.js';
 
 export * from './checkpoint-timeline.js';
+export { WorkspaceStateStore, workspaceStore } from './workspace-state.js';

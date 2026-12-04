@@ -12,3 +12,4 @@ export const AiPromptBuilder = {
 export * from './byok-client.js';
 export * from './vibe-agent.js';
 export * from './opportunity-matcher.js';
+export * from './prompt-engineer.js';

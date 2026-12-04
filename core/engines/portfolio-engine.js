@@ -1,5 +1,13 @@
 import { getTemplateById } from '../templates/portfolio-catalog.js';
-import { escapeHtml, sanitizeUrl } from '../security/index.js';
+import {
+  escapeHtml,
+  sanitizeUrl,
+  sanitizeCss,
+  isProfileDemoMode,
+  getDemoLockHeadCss,
+  getDemoLockOverlayHtml,
+  getDemoLockScript
+} from '../security/index.js';
 import { generateSeoTags } from './seo-generator.js';
 
 function renderVerifiedLink(url, label, iconClass) {
@@ -50,20 +58,29 @@ export function renderPortfolioHtml(profile, options = {}) {
   const references = Array.isArray(profile.references) ? profile.references : [];
   const gallery = Array.isArray(profile.gallery) ? profile.gallery : [];
   const documents = Array.isArray(profile.documents) ? profile.documents : [];
+  const customSections = Array.isArray(profile.customSections) ? profile.customSections : [];
   const displayConfig = profile.displayConfig || {};
   const visibility = displayConfig.sectionVisibility || {};
-  const seeAllLimit = displayConfig.seeAllLimit || { research: 3, projects: 3, publications: 4, certifications: 6 };
+  const rawLimit = displayConfig.seeAllLimit;
+  const seeAllLimit = typeof rawLimit === 'number'
+    ? { research: rawLimit, projects: rawLimit, publications: rawLimit, certifications: rawLimit }
+    : (rawLimit && typeof rawLimit === 'object'
+      ? rawLimit
+      : { research: 3, projects: 3, publications: 4, certifications: 6 });
 
-  const isDemoMode = Boolean(options.isDemoMode ?? (profile.meta?.isDemoMode || !profile.meta?.isCustomWorkspace));
-  const gradientBorders = displayConfig.gradientBorders || 'both';
+  const isDemoMode = isProfileDemoMode(profile, options);
+  const gradientBorders = displayConfig.gradientBorders || displayConfig.perimeterGradient || 'both';
   const effects = displayConfig.effects || {};
-  const hasHeroBorder = (gradientBorders === 'hero' || gradientBorders === 'both') && effects.heroBorder !== false;
-  const hasClosingBorder = (gradientBorders === 'closing' || gradientBorders === 'both') && effects.closingBorder !== false;
+  const hasHeroBorder = gradientBorders !== 'off' && (gradientBorders === 'hero' || gradientBorders === 'both' || gradientBorders === 'active') && effects.heroBorder !== false;
+  const hasClosingBorder = gradientBorders !== 'off' && (gradientBorders === 'closing' || gradientBorders === 'both' || gradientBorders === 'active') && effects.closingBorder !== false;
 
   const isVisible = (secKey) => visibility[secKey] !== false;
 
-  const seo = generateSeoTags(profile, options.canonicalUrl);
-  const activeTheme = options.theme || layout.themeDefault || 'dark';
+  const seo = generateSeoTags(profile, options.canonicalUrl || links.personalWebsite || '');
+  const activeTheme = displayConfig.themeTokens?.theme || displayConfig.theme || options.theme || layout.themeDefault || 'dark';
+  const customFontFamily = displayConfig.themeTokens?.fontFamily || displayConfig.fontFamily || '';
+  const fontStack = customFontFamily ? `'${escapeHtml(customFontFamily)}', 'Inter', sans-serif` : '';
+  const safeCustomCss = displayConfig.customCss ? sanitizeCss(displayConfig.customCss) : '';
 
   // Social & Academic Micro-badges
   const microBadgesHtml = [
@@ -428,12 +445,12 @@ export function renderPortfolioHtml(profile, options = {}) {
 
   <style>
     :root {
-      --primary: ${displayConfig.themeTokens?.primaryColor || layout.primaryColor || '#0d9488'};
+      --primary: ${displayConfig.themeTokens?.primaryColor || displayConfig.accentColor || layout.primaryColor || '#0d9488'};
       --primary-light: ${layout.primaryLight || 'rgba(13, 148, 136, 0.12)'};
-      --accent: ${displayConfig.themeTokens?.accentColor || layout.accentColor || '#0ea5e9'};
+      --accent: ${displayConfig.themeTokens?.accentColor || displayConfig.accentColor || layout.accentColor || '#0ea5e9'};
       --accent-light: ${layout.accentLight || 'rgba(14, 165, 233, 0.12)'};
-      --font-heading: ${layout.fontHeading || "'Space Grotesk', 'Inter', sans-serif"};
-      --font-body: ${layout.fontBody || "'Inter', sans-serif"};
+      --font-heading: ${fontStack || layout.fontHeading || "'Space Grotesk', 'Inter', sans-serif"};
+      --font-body: ${fontStack || layout.fontBody || "'Inter', sans-serif"};
       --font-mono: ${layout.fontMono || "'JetBrains Mono', monospace"};
 
       --bg-base: #f8fafc;
@@ -739,11 +756,13 @@ export function renderPortfolioHtml(profile, options = {}) {
       color: #fff;
     }
 
-    ${displayConfig.cardGridColumns === '3x' ? `
-    .cert-grid, .ref-grid, .skills-grid-inner { grid-template-columns: repeat(3, 1fr) !important; }
-    ` : (displayConfig.cardGridColumns === '1x' ? `
+    ${(displayConfig.cardGridColumns === '3x' || displayConfig.gridColumns === 3 || displayConfig.gridColumns === 4) ? `
+    .cert-grid, .ref-grid, .skills-grid-inner { grid-template-columns: repeat(${displayConfig.gridColumns === 4 ? 4 : 3}, 1fr) !important; }
+    ` : ((displayConfig.cardGridColumns === '1x' || displayConfig.gridColumns === 1) ? `
     .cert-grid, .ref-grid, .skills-grid-inner { grid-template-columns: 1fr !important; }
-    ` : '')}
+    ` : ((displayConfig.cardGridColumns === '2x' || displayConfig.gridColumns === 2) ? `
+    .cert-grid, .ref-grid, .skills-grid-inner { grid-template-columns: repeat(2, 1fr) !important; }
+    ` : ''))}
 
     ${displayConfig.gradientBorders === 'hero' ? `
     .about-hero-card {
@@ -2322,58 +2341,22 @@ export function renderPortfolioHtml(profile, options = {}) {
       font-size: 2.2rem;
     }
 
-    ${isDemoMode ? `
-    /* Strict View-Only Anti-Copy Protection in Demo Mode */
-    body.demo-view-only, body.demo-view-only * {
-      -webkit-user-select: none !important;
-      -moz-user-select: none !important;
-      -ms-user-select: none !important;
-      user-select: none !important;
-      -webkit-user-drag: none !important;
-    }
-    .demo-view-only img, .demo-view-only a, .demo-view-only button {
-      -webkit-user-drag: none !important;
-    }
-    .demo-anti-copy-toast {
-      position: fixed;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%) translateY(20px);
-      background: rgba(15, 23, 42, 0.95);
-      color: #f8fafc;
-      padding: 10px 22px;
-      border-radius: 9999px;
-      font-size: 0.8rem;
-      font-weight: 500;
-      border: 1px solid rgba(13, 148, 136, 0.4);
-      box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.5), 0 0 15px rgba(13, 148, 136, 0.25);
-      pointer-events: none;
-      opacity: 0;
-      visibility: hidden;
-      transition: opacity 0.2s ease, transform 0.2s ease, visibility 0.2s ease;
-      z-index: 99999;
-      text-align: center;
-      white-space: nowrap;
-    }
-    .demo-anti-copy-toast.visible {
-      opacity: 1;
-      visibility: visible;
-      transform: translateX(-50%) translateY(0);
-    }
-    ` : ''}
+    ${isDemoMode ? getDemoLockHeadCss() : ''}
+    ${safeCustomCss}
   </style>
 </head>
 <body class="${isDemoMode ? 'demo-view-only' : ''}">
+  ${isDemoMode ? getDemoLockOverlayHtml() : ''}
 
   <!-- Top Sticky Navigation Bar (Exact 1:1 mdnafizurrahman8024.github.io) -->
   <header class="navbar" id="navbar">
     <div class="main-container nav-inner nav-container">
       <a href="#home" class="nav-brand">
         ${identity.navAvatar || identity.avatar ? `
-          <img src="${sanitizeUrl(identity.navAvatar || identity.avatar)}" alt="${escapeHtml(identity.fullName)}" class="nav-brand-avatar" id="nav-avatar" loading="eager" decoding="async" onerror="this.onerror=null; this.src='assets/Image-2.png';">
+          <img src="${sanitizeUrl(identity.navAvatar || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Portfolio')}" class="nav-brand-avatar" id="nav-avatar" loading="eager" decoding="async" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/Image-2.png';"` : `onerror="this.style.display='none';"`}>
         ` : ''}
         <div class="nav-brand-info nav-brand-text">
-          <span class="nav-brand-name" id="nav-name">${escapeHtml(identity.fullName)}</span>
+          <span class="nav-brand-name" id="nav-name">${escapeHtml(identity.fullName || 'Your Portfolio')}</span>
           <span class="nav-brand-sub nav-brand-role">${escapeHtml(identity.roleBadge || '')}</span>
         </div>
       </a>
@@ -2438,7 +2421,11 @@ export function renderPortfolioHtml(profile, options = {}) {
       <!-- Left Sticky Sidebar -->
       <aside class="sticky-sidebar-card">
         <div class="sidebar-avatar-wrap">
-          <img src="${sanitizeUrl(identity.avatar || '')}" alt="${escapeHtml(identity.fullName)}" class="sidebar-avatar-img" onerror="this.onerror=null; this.src='assets/ZUN.png';">
+          ${identity.avatar ? `
+            <img src="${sanitizeUrl(identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Profile')}" class="sidebar-avatar-img" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
+          ` : `
+            <div class="sidebar-avatar-img avatar-initials-placeholder">${escapeHtml((identity.fullName || 'P').charAt(0).toUpperCase())}</div>
+          `}
           <span class="sidebar-status-dot" title="Active"></span>
         </div>
 
@@ -2446,7 +2433,7 @@ export function renderPortfolioHtml(profile, options = {}) {
           ${(identity.statusPills || []).map((p) => `<span class="pill-badge pill-info">${escapeHtml(p)}</span>`).join('')}
         </div>
 
-        <h1 class="sidebar-name">${escapeHtml(identity.fullName)}</h1>
+        <h1 class="sidebar-name">${escapeHtml(identity.fullName || 'Your Name')}</h1>
         <div class="sidebar-role">${escapeHtml(identity.roleBadge || '')}</div>
 
         ${identity.email ? `
@@ -2469,196 +2456,197 @@ export function renderPortfolioHtml(profile, options = {}) {
       <div class="scrollable-feed">
 
         <!-- 1. Top Cover Banner (Animated Perimeter Gradient) -->
-        ${layout.heroBanner && (identity.banner || isVisible('banner')) ? `
+        ${layout.heroBanner && (identity.banner || isDemoMode || isVisible('banner')) ? `
           <div class="hero-banner-card ${hasHeroBorder ? 'card-perimeter-gradient' : ''}" id="home">
-            <img src="${sanitizeUrl(identity.banner || 'assets/Banner.png')}" alt="Cover Banner" class="hero-banner-img" onerror="this.onerror=null; this.src='assets/Banner.png';">
+            ${(identity.banner || isDemoMode) ? `
+              <img src="${sanitizeUrl(identity.banner || 'assets/Banner.png')}" alt="Cover Banner" class="hero-banner-img" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/Banner.png';"` : `onerror="this.style.display='none';"`}>
+            ` : `
+              <div class="hero-banner-img" style="display:flex;align-items:center;justify-content:center;padding:36px 24px;min-height:140px;background:linear-gradient(135deg, rgba(13,148,136,0.18), rgba(14,165,233,0.14));color:var(--text-primary);text-align:center;">
+                <div>
+                  <div style="font-family:var(--font-heading);font-size:1.35rem;font-weight:700;">${escapeHtml(identity.fullName || 'Your Portfolio Banner')}</div>
+                  <div style="font-size:0.85rem;color:var(--text-muted);margin-top:6px;">${escapeHtml(identity.tagline || 'Customize your banner image and tagline in Visual Editor or Vibe Agent')}</div>
+                </div>
+              </div>
+            `}
           </div>
         ` : ''}
 
-        <!-- 2. About Card -->
-        ${isVisible('about') ? `
-        <section class="feed-card" id="about">
-          <div class="about-intro-header">
-            ${identity.introAvatar ? `
-              <img src="${sanitizeUrl(identity.introAvatar)}" alt="${escapeHtml(identity.fullName)}" class="about-avatar-img" onerror="this.onerror=null; this.src='assets/Image-1.png';">
-            ` : ''}
-            <div>
-              <h2 class="card-heading">${escapeHtml(identity.salutation || 'Hi, This is ' + (identity.shortName || identity.fullName))}</h2>
-              <div class="card-subheading">${escapeHtml(identity.institution || identity.tagline || '')}</div>
-            </div>
-          </div>
+        ${(() => {
+          const hasExplicitCustomCoords = typeof identity.location?.lat === 'number' && !Number.isNaN(identity.location.lat);
+          const isFallbackDefaultCoords = hasExplicitCustomCoords && identity.location.lat === 24.3745 && identity.location.lng === 88.6042;
+          const mapLat = isDemoMode && (!hasExplicitCustomCoords || isFallbackDefaultCoords)
+            ? 24.374042779653543
+            : (hasExplicitCustomCoords ? identity.location.lat : null);
+          const mapLng = isDemoMode && (!hasExplicitCustomCoords || isFallbackDefaultCoords)
+            ? 88.64418181747487
+            : (typeof identity.location?.lng === 'number' && !Number.isNaN(identity.location.lng) ? identity.location.lng : null);
+          const hasMapCoords = mapLat !== null && mapLng !== null && displayConfig.showMap !== false;
+          const coordsLabel = hasMapCoords
+            ? `${Math.abs(mapLat).toFixed(6)}° ${mapLat >= 0 ? 'N' : 'S'}, ${Math.abs(mapLng).toFixed(6)}° ${mapLng >= 0 ? 'E' : 'W'}`
+            : '';
 
-          <div class="bio-paragraphs">
-            ${(identity.bioParagraphs || []).map((p) => `<p>${escapeHtml(p)}</p>`).join('')}
-          </div>
+          const renderedSections = {
+            about: isVisible('about') ? `
+              <section class="feed-card" id="about">
+                <div class="about-intro-header">
+                  ${identity.introAvatar ? `
+                    <img src="${sanitizeUrl(identity.introAvatar)}" alt="${escapeHtml(identity.fullName || 'About')}" class="about-avatar-img" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/Image-1.png';"` : `onerror="this.style.display='none';"`}>
+                  ` : ''}
+                  <div>
+                    <h2 class="card-heading">${escapeHtml(identity.salutation || (identity.shortName || identity.fullName ? 'Hi, This is ' + (identity.shortName || identity.fullName) : 'About Me'))}</h2>
+                    <div class="card-subheading">${escapeHtml(identity.institution || identity.tagline || '')}</div>
+                  </div>
+                </div>
+                <div class="bio-paragraphs">
+                  ${(identity.bioParagraphs || []).length
+                    ? (identity.bioParagraphs || []).map((p) => `<p>${escapeHtml(p)}</p>`).join('')
+                    : `<p style="color:var(--text-muted);">Add your biography, academic focus, and career milestones in the Visual Editor or Vibe Agent.</p>`}
+                </div>
+                ${hobbies.length ? `<div class="hobbies-strip">${hobbiesHtml}</div>` : ''}
+                ${metrics.length ? `<div class="kpi-grid">${metricsHtml}</div>` : ''}
+              </section>` : '',
+            education: isVisible('education') && education.length ? `
+              <section class="feed-card" id="education">
+                ${renderSectionHeader('Academic Credentials & Education', 'University degree, clinical training, and foundational qualifications', 'fa-solid fa-graduation-cap')}
+                <div class="timeline-list">${educationHtml}</div>
+              </section>` : '',
+            updates: isVisible('updates') && updates.length ? `
+              <section class="feed-card" id="updates">
+                ${renderSectionHeader('Recent Updates & Milestones', 'Active manuscripts, registered protocols & computational deployments', 'fa-solid fa-bolt', 'var(--accent)')}
+                ${updatesTickerHtml}
+              </section>` : '',
+            research: isVisible('research') && research.length ? `
+              <section class="feed-card" id="research">
+                ${renderSectionHeader('Research & Scientific Appointments', 'Laboratory triage, field surveillance, and verified evidence findings', 'fa-solid fa-flask-vial')}
+                ${researchHtml}
+              </section>` : '',
+            projects: isVisible('projects') && projects.length ? `
+              <section class="feed-card" id="projects">
+                ${renderSectionHeader('Projects & Scientific Platforms', 'AI software, healthtech applications, briefs & source code', 'fa-solid fa-laptop-code', 'var(--accent)')}
+                ${projectsHtml}
+              </section>` : '',
+            skills: isVisible('skills') && skillsHtml ? `
+              <section class="feed-card" id="skills">
+                ${renderSectionHeader('Capabilities & Technical Skills', 'Laboratory diagnostics, field epidemiology, biometrics & programming', 'fa-solid fa-screwdriver-wrench')}
+                ${skillsHtml}
+              </section>` : '',
+            publications: isVisible('publications') && publications.length ? `
+              <section class="feed-card" id="publications">
+                ${renderSectionHeader('Publications & Preprints', 'Peer-reviewed articles, registered OSF protocols & conference proceedings', 'fa-solid fa-newspaper')}
+                ${publicationsHtml}
+              </section>` : '',
+            certifications: isVisible('certifications') && certifications.length ? `
+              <section class="feed-card" id="training">
+                ${renderSectionHeader('Training & Professional Certifications', 'WHO ethics, diagnostics, epidemiological modeling & biostatistics', 'fa-solid fa-certificate', 'var(--accent)')}
+                <div class="cert-grid">${certificationsHtml}</div>
+              </section>` : '',
+            leadership: (isVisible('leadership') && leadership.length) || (isVisible('volunteering') && volunteering.length) ? `
+              <section class="feed-card" id="leadership">
+                ${renderSectionHeader('Leadership & Impact', 'Institutional leadership and emergency wildlife rescue operations', 'fa-solid fa-users')}
+                ${leadershipHtml}
+                ${volunteeringHtml}
+              </section>` : '',
+            references: isVisible('references') && references.length ? `
+              <section class="feed-card" id="references">
+                ${renderSectionHeader('Academic References', 'Departmental mentors, principal investigators, and collaborators', 'fa-solid fa-user-tie')}
+                <div class="ref-grid">${referencesHtml}</div>
+              </section>` : '',
+            documents: isVisible('documents') && documents.length ? `
+              <section class="feed-card" id="documents">
+                ${renderSectionHeader('Titled Documents, Briefs & Slides', 'Curated presentations, pitch decks, whitepapers & formal reports', 'fa-solid fa-folder-open', 'var(--accent)')}
+                <div class="docs-portfolio-grid">${documentsHtml}</div>
+              </section>` : '',
+            gallery: isVisible('gallery') && gallery.length ? `
+              <section class="feed-card" id="gallery">
+                ${renderSectionHeader('Photo Gallery & Field Documentation', 'Verified field visits, wildlife rescues, and laboratory bench documentation', 'fa-regular fa-images')}
+                ${galleryHtml}
+              </section>` : '',
+            contact: isVisible('contact') ? `
+              <section class="feed-card" id="contact" data-lat="${hasMapCoords ? mapLat : ''}" data-lng="${hasMapCoords ? mapLng : ''}">
+                ${renderSectionHeader('Where to Find Me & Get in Touch', 'Location, institutional office, and verified communication channels', 'fa-solid fa-location-dot')}
+                ${hasMapCoords ? `
+                  <div class="map-toggle-bar">
+                    <div class="map-toggle-group">
+                      <button type="button" class="map-toggle-pill active" id="map-btn-satellite" onclick="window.switchMapMode('satellite')">
+                        <i class="fa-solid fa-satellite"></i> Satellite View
+                      </button>
+                      <button type="button" class="map-toggle-pill" id="map-btn-standard" onclick="window.switchMapMode('standard')">
+                        <i class="fa-solid fa-map"></i> Standard Map
+                      </button>
+                    </div>
+                    <button type="button" class="coord-copy-pill" id="coord-copy-pill" onclick="window.copyCoordinates()" title="Click to copy GPS coordinates">
+                      <span class="live-pulse-dot"></span>
+                      <span>${escapeHtml(coordsLabel)}</span>
+                      <i class="fa-solid fa-copy"></i>
+                    </button>
+                  </div>
+                  <div class="map-embed-container">
+                    <iframe id="google-map-iframe" src="https://maps.google.com/maps?q=${mapLat},${mapLng}&amp;t=h&amp;z=17&amp;ie=UTF8&amp;iwloc=A&amp;output=embed" width="100%" height="290" style="border:0; display:block;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Map Location"></iframe>
+                  </div>
+                ` : ''}
+                <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 16px;">
+                  ${identity.location?.rawAddress ? `<strong>Address:</strong> ${escapeHtml(identity.location.rawAddress)}<br>` : ''}
+                  ${identity.email ? `<strong>Email:</strong> <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a><br>` : ''}
+                  ${identity.emailUniversity ? `<strong>University:</strong> <a href="mailto:${escapeHtml(identity.emailUniversity)}">${escapeHtml(identity.emailUniversity)}</a><br>` : ''}
+                  ${identity.phone ? `<strong>Phone:</strong> ${escapeHtml(identity.phone)}` : ''}
+                </p>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                  ${identity.email ? `<a href="mailto:${escapeHtml(identity.email)}" class="btn-action-primary"><i class="fa-solid fa-envelope"></i> Direct Email</a>` : ''}
+                  ${identity.whatsapp ? `<a href="${sanitizeUrl(identity.whatsapp)}" target="_blank" rel="noopener noreferrer" class="btn-subtle"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
+                  ${hasMapCoords ? `<a href="https://maps.google.com/?q=${mapLat},${mapLng}" target="_blank" rel="noopener noreferrer" class="btn-subtle"><i class="fa-solid fa-diamond-turn-right"></i> Directions</a>` : ''}
+                </div>
+                ${(displayConfig.contactConfig?.mode === 'web3forms' || displayConfig.contactConfig?.showForm) ? `
+                <form action="https://api.web3forms.com/submit" method="POST" class="portfolio-contact-form" style="margin-top: 16px; display: grid; gap: 10px; border-top: 1px solid var(--border-color); padding-top: 16px;">
+                  <input type="hidden" name="access_key" value="${escapeHtml(displayConfig.contactConfig?.accessKey || 'YOUR_ACCESS_KEY')}">
+                  <input type="hidden" name="subject" value="New Collaboration Inquiry from ZunDeck Portfolio">
+                  <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
+                    <input type="text" name="name" placeholder="Your Name" required style="padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-subtle); color: var(--text-primary); font-size: 0.88rem;">
+                    <input type="email" name="email" placeholder="Your Email Address" required style="padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-subtle); color: var(--text-primary); font-size: 0.88rem;">
+                  </div>
+                  <textarea name="message" rows="3" placeholder="Collaboration or research message..." required style="padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-subtle); color: var(--text-primary); font-size: 0.88rem; resize: vertical;"></textarea>
+                  <button type="submit" class="btn-action-primary" style="cursor: pointer; justify-content: center;"><i class="fa-solid fa-paper-plane"></i> Send to Gmail</button>
+                </form>
+                ` : ''}
+              </section>` : ''
+          };
 
-          ${hobbies.length ? `
-            <div class="hobbies-strip">
-              ${hobbiesHtml}
-            </div>
-          ` : ''}
+          const defaultSeq = ['about', 'education', 'updates', 'research', 'projects', 'skills', 'publications', 'certifications', 'leadership', 'references', 'documents', 'gallery', 'contact'];
+          const configuredSeq = Array.isArray(displayConfig.sectionOrder) && displayConfig.sectionOrder.length
+            ? displayConfig.sectionOrder
+            : defaultSeq;
+          const fullSeq = [...new Set([...configuredSeq, ...defaultSeq])];
 
-          ${metrics.length ? `
-            <div class="kpi-grid">
-              ${metricsHtml}
-            </div>
-          ` : ''}
-        </section>
-        ` : ''}
+          const builtInHtml = fullSeq.map((key) => renderedSections[key] || '').filter(Boolean).join('\n');
+          const customHtml = customSections.map((sec, idx) => {
+            const secId = sec.id || `custom-section-${idx}`;
+            if (visibility[secId] === false) return '';
+            const items = Array.isArray(sec.items) ? sec.items : [];
+            return `
+              <section class="feed-card" id="${escapeHtml(secId)}">
+                ${renderSectionHeader(sec.title || 'Custom Section', sec.subtitle || '', sec.icon || 'fa-solid fa-layer-group')}
+                ${sec.content ? `<p class="item-summary-text">${escapeHtml(sec.content)}</p>` : ''}
+                ${items.length ? `
+                  <div class="timeline-list">
+                    ${items.map((it) => `
+                      <article class="feed-item-card">
+                        <h3 class="item-headline">${escapeHtml(typeof it === 'string' ? it : (it.title || 'Item'))}</h3>
+                        ${typeof it === 'object' && it?.meta ? `<div class="item-meta-sub">${escapeHtml(it.meta)}</div>` : ''}
+                        ${typeof it === 'object' && it?.description ? `<p class="item-summary-text">${escapeHtml(it.description)}</p>` : ''}
+                      </article>
+                    `).join('')}
+                  </div>` : ''}
+              </section>
+            `;
+          }).join('\n');
 
-        <!-- 3. Education Timeline -->
-        ${isVisible('education') && education.length ? `
-        <section class="feed-card" id="education">
-          ${renderSectionHeader('Academic Credentials & Education', 'University degree, clinical training, and foundational qualifications', 'fa-solid fa-graduation-cap')}
-          <div class="timeline-list">
-            ${educationHtml}
-          </div>
-        </section>
-        ` : ''}
-
-        <!-- 4. Recent Updates (Auto-moving Vertical Ticker) -->
-        ${isVisible('updates') && updates.length ? `
-        <section class="feed-card" id="updates">
-          ${renderSectionHeader('Recent Updates & Milestones', 'Active manuscripts, registered protocols & computational deployments', 'fa-solid fa-bolt', 'var(--accent)')}
-          ${updatesTickerHtml}
-        </section>
-        ` : ''}
-
-        <!-- 5. Scientific Research & Appointments -->
-        ${isVisible('research') && research.length ? `
-        <section class="feed-card" id="research">
-          ${renderSectionHeader('Research & Scientific Appointments', 'Laboratory triage, field surveillance, and verified evidence findings', 'fa-solid fa-flask-vial')}
-          ${researchHtml}
-        </section>
-        ` : ''}
-
-        <!-- 6. Projects & Platforms -->
-        ${isVisible('projects') && projects.length ? `
-        <section class="feed-card" id="projects">
-          ${renderSectionHeader('Projects & Scientific Platforms', 'AI software, healthtech applications, briefs & source code', 'fa-solid fa-laptop-code', 'var(--accent)')}
-          ${projectsHtml}
-        </section>
-        ` : ''}
-
-        <!-- 7. Capabilities & Skills -->
-        ${isVisible('skills') && skillsHtml ? `
-        <section class="feed-card" id="skills">
-          ${renderSectionHeader('Capabilities & Technical Skills', 'Laboratory diagnostics, field epidemiology, biometrics & programming', 'fa-solid fa-screwdriver-wrench')}
-          ${skillsHtml}
-        </section>
-        ` : ''}
-
-        <!-- 8. Publications -->
-        ${isVisible('publications') && publications.length ? `
-        <section class="feed-card" id="publications">
-          ${renderSectionHeader('Publications & Preprints', 'Peer-reviewed articles, registered OSF protocols & conference proceedings', 'fa-solid fa-newspaper')}
-          ${publicationsHtml}
-        </section>
-        ` : ''}
-
-        <!-- 9. Training & Certifications -->
-        ${isVisible('certifications') && certifications.length ? `
-        <section class="feed-card" id="training">
-          ${renderSectionHeader('Training & Professional Certifications', 'WHO ethics, diagnostics, epidemiological modeling & biostatistics', 'fa-solid fa-certificate', 'var(--accent)')}
-          <div class="cert-grid">
-            ${certificationsHtml}
-          </div>
-        </section>
-        ` : ''}
-
-        <!-- 10. Leadership & Volunteering -->
-        ${(isVisible('leadership') && leadership.length) || (isVisible('volunteering') && volunteering.length) ? `
-        <section class="feed-card" id="leadership">
-          ${renderSectionHeader('Leadership & Impact', 'Institutional leadership and emergency wildlife rescue operations', 'fa-solid fa-users')}
-          ${leadershipHtml}
-          ${volunteeringHtml}
-        </section>
-        ` : ''}
-
-        <!-- 11. References -->
-        ${isVisible('references') && references.length ? `
-        <section class="feed-card" id="references">
-          ${renderSectionHeader('Academic References', 'Departmental mentors, principal investigators, and collaborators', 'fa-solid fa-user-tie')}
-          <div class="ref-grid">
-            ${referencesHtml}
-          </div>
-        </section>
-        ` : ''}
-
-        <!-- 11b. Titled Documents, Briefs & Slides -->
-        ${isVisible('documents') && documents.length ? `
-        <section class="feed-card" id="documents">
-          ${renderSectionHeader('Titled Documents, Briefs & Slides', 'Curated presentations, pitch decks, whitepapers & formal reports', 'fa-solid fa-folder-open', 'var(--accent)')}
-          <div class="docs-portfolio-grid">
-            ${documentsHtml}
-          </div>
-        </section>
-        ` : ''}
-
-        <!-- 11c. Photo Gallery & Field Documentation (Auto-moving Horizontal Marquee) -->
-        ${isVisible('gallery') && gallery.length ? `
-        <section class="feed-card" id="gallery">
-          ${renderSectionHeader('Photo Gallery & Field Documentation', 'Verified field visits, wildlife rescues, and laboratory bench documentation', 'fa-regular fa-images')}
-          ${galleryHtml}
-        </section>
-        ` : ''}
-
-        <!-- 12. Contact Card & Interactive Google Map -->
-        ${isVisible('contact') ? `
-        <section class="feed-card" id="contact">
-          ${renderSectionHeader('Where to Find Me & Get in Touch', 'Location, institutional office, and verified communication channels', 'fa-solid fa-location-dot')}
-          
-          <div class="map-toggle-bar">
-            <div class="map-toggle-group">
-              <button type="button" class="map-toggle-pill active" id="map-btn-satellite" onclick="window.switchMapMode('satellite')">
-                <i class="fa-solid fa-satellite"></i> Satellite View
-              </button>
-              <button type="button" class="map-toggle-pill" id="map-btn-standard" onclick="window.switchMapMode('standard')">
-                <i class="fa-solid fa-map"></i> Standard Map
-              </button>
-            </div>
-            <button type="button" class="coord-copy-pill" id="coord-copy-pill" onclick="window.copyCoordinates()" title="Click to copy GPS coordinates">
-              <span class="live-pulse-dot"></span>
-              <span>24.374043° N, 88.644182° E</span>
-              <i class="fa-solid fa-copy"></i>
-            </button>
-          </div>
-
-          <div class="map-embed-container">
-            <iframe id="google-map-iframe" src="https://maps.google.com/maps?q=24.374042779653543,88.64418181747487&amp;t=h&amp;z=17&amp;ie=UTF8&amp;iwloc=A&amp;output=embed" width="100%" height="290" style="border:0; display:block;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Map Location"></iframe>
-          </div>
-
-          <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 16px;">
-            ${identity.location?.rawAddress ? `<strong>Address:</strong> ${escapeHtml(identity.location.rawAddress)}<br>` : ''}
-            ${identity.email ? `<strong>Email:</strong> <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a><br>` : ''}
-            ${identity.emailUniversity ? `<strong>University:</strong> <a href="mailto:${escapeHtml(identity.emailUniversity)}">${escapeHtml(identity.emailUniversity)}</a><br>` : ''}
-            ${identity.phone ? `<strong>Phone:</strong> ${escapeHtml(identity.phone)}` : ''}
-          </p>
-          <div style="display: flex; gap: 10px; flex-wrap: wrap;">
-            ${identity.email ? `<a href="mailto:${escapeHtml(identity.email)}" class="btn-action-primary"><i class="fa-solid fa-envelope"></i> Direct Email</a>` : ''}
-            ${identity.whatsapp ? `<a href="${sanitizeUrl(identity.whatsapp)}" target="_blank" rel="noopener noreferrer" class="btn-subtle"><i class="fa-brands fa-whatsapp"></i> WhatsApp</a>` : ''}
-            <a href="https://maps.google.com/?q=24.374042779653543,88.64418181747487" target="_blank" rel="noopener noreferrer" class="btn-subtle"><i class="fa-solid fa-diamond-turn-right"></i> Directions</a>
-          </div>
-          ${(displayConfig.contactConfig?.mode === 'web3forms' || displayConfig.contactConfig?.showForm) ? `
-          <form action="https://api.web3forms.com/submit" method="POST" class="portfolio-contact-form" style="margin-top: 16px; display: grid; gap: 10px; border-top: 1px solid var(--border-color); padding-top: 16px;">
-            <input type="hidden" name="access_key" value="${escapeHtml(displayConfig.contactConfig?.accessKey || 'YOUR_ACCESS_KEY')}">
-            <input type="hidden" name="subject" value="New Collaboration Inquiry from ZunDeck Portfolio">
-            <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px;">
-              <input type="text" name="name" placeholder="Your Name" required style="padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-subtle); color: var(--text-primary); font-size: 0.88rem;">
-              <input type="email" name="email" placeholder="Your Email Address" required style="padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-subtle); color: var(--text-primary); font-size: 0.88rem;">
-            </div>
-            <textarea name="message" rows="3" placeholder="Collaboration or research message..." required style="padding: 10px 14px; border-radius: 8px; border: 1px solid var(--border-color); background: var(--bg-subtle); color: var(--text-primary); font-size: 0.88rem; resize: vertical;"></textarea>
-            <button type="submit" class="btn-action-primary" style="cursor: pointer; justify-content: center;"><i class="fa-solid fa-paper-plane"></i> Send to Gmail</button>
-          </form>
-          ` : ''}
-        </section>
-        ` : ''}
+          return `${builtInHtml}\n${customHtml}`;
+        })()}
 
         <!-- 13. Closing Appreciation Card (Animated Perimeter Gradient) -->
         ${layout.closingCard ? `
         <div class="closing-card ${hasClosingBorder ? 'card-perimeter-gradient' : ''}">
           <h3 class="closing-card-title">Thank You for Visiting</h3>
-          <p class="closing-card-sub">Open to collaborative research in One Health, computational biology, and innovative healthtech.</p>
+          <p class="closing-card-sub">${escapeHtml(identity.tagline || 'Open to collaborative research, engineering, and scholarly opportunities.')}</p>
           <div style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-mono);">
             ZunDeck &bull; Crafted with Clean Unslop Architecture &bull; ${new Date().getFullYear()}
           </div>
@@ -2669,11 +2657,17 @@ export function renderPortfolioHtml(profile, options = {}) {
     </div>
   </main>
 
-  <!-- Floating CV PDF Action Pill -->
-  <a href="${sanitizeUrl(documents.find(d => (typeof d === 'object' && d?.docType === 'pdf'))?.url || 'https://mdnafizurrahman8024.github.io/CV_Nafiz.pdf')}" target="_blank" rel="noopener noreferrer" class="floating-cv-pill" title="Download Verified Curriculum Vitae">
-    <i class="fa-solid fa-file-pdf"></i>
-    <span>Download CV (PDF)</span>
-  </a>
+  ${(() => {
+    const pdfDoc = documents.find((d) => typeof d === 'object' && d?.docType === 'pdf');
+    const pillUrl = pdfDoc?.url || (isDemoMode ? 'https://mdnafizurrahman8024.github.io/CV_Nafiz.pdf' : '');
+    if (displayConfig.showFloatingCvPill === false || !pillUrl) return '';
+    return `
+      <a href="${sanitizeUrl(pillUrl)}" target="_blank" rel="noopener noreferrer" class="floating-cv-pill" title="Download Verified Curriculum Vitae">
+        <i class="fa-solid fa-file-pdf"></i>
+        <span>Download CV (PDF)</span>
+      </a>
+    `;
+  })()}
 
   <script>
     (function() {
@@ -2806,11 +2800,13 @@ export function renderPortfolioHtml(profile, options = {}) {
       // 2. Google Map Satellite vs Standard View Switcher
       window.switchMapMode = function(mode) {
         var mapIframe = document.getElementById('google-map-iframe');
+        var contactSec = document.getElementById('contact');
         var btnSat = document.getElementById('map-btn-satellite');
         var btnStd = document.getElementById('map-btn-standard');
         if (!mapIframe) return;
-        var lat = '24.374042779653543';
-        var lng = '88.64418181747487';
+        var lat = (contactSec && contactSec.getAttribute('data-lat')) || '';
+        var lng = (contactSec && contactSec.getAttribute('data-lng')) || '';
+        if (!lat || !lng) return;
         var tParam = mode === 'satellite' ? 'h' : 'm';
         mapIframe.src = 'https://maps.google.com/maps?q=' + lat + ',' + lng + '&t=' + tParam + '&z=17&ie=UTF8&iwloc=A&output=embed';
         if (btnSat) btnSat.classList.toggle('active', mode === 'satellite');
@@ -2819,12 +2815,13 @@ export function renderPortfolioHtml(profile, options = {}) {
 
       // 3. Coordinate Copy Button
       window.copyCoordinates = function() {
-        var coords = '24.374043° N, 88.644182° E';
+        var pill = document.getElementById('coord-copy-pill');
+        var coords = pill ? pill.textContent.trim() : '';
+        if (!coords) return;
         try {
           if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(coords);
           }
-          var pill = document.getElementById('coord-copy-pill');
           if (pill) {
             var oldHtml = pill.innerHTML;
             pill.innerHTML = '<span class="live-pulse-dot"></span><span>Copied to Clipboard!</span><i class="fa-solid fa-check" style="color:#10b981;"></i>';
@@ -2857,59 +2854,7 @@ export function renderPortfolioHtml(profile, options = {}) {
       }
 
       // 7. Interactive View-Only Live Demo Mode & Anti-Copy Protection
-      ${isDemoMode ? `
-      function showDemoToast(msg) {
-        var toast = document.getElementById('demo-anti-copy-toast');
-        if (!toast) {
-          toast = document.createElement('div');
-          toast.id = 'demo-anti-copy-toast';
-          toast.className = 'demo-anti-copy-toast';
-          document.body.appendChild(toast);
-        }
-        toast.textContent = msg;
-        toast.classList.add('visible');
-        clearTimeout(window.__demoToastTimer);
-        window.__demoToastTimer = setTimeout(function() {
-          toast.classList.remove('visible');
-        }, 2800);
-      }
-
-      // Block right-click context menu
-      document.addEventListener('contextmenu', function(e) {
-        e.preventDefault();
-        showDemoToast("Demo Preview Only — Click 'Use & Edit This Design' to build your own portfolio & CV");
-        return false;
-      });
-
-      // Block dragging of images, text, and elements
-      document.addEventListener('dragstart', function(e) {
-        e.preventDefault();
-        return false;
-      });
-
-      // Block copy / save / print keyboard shortcuts
-      document.addEventListener('keydown', function(e) {
-        if ((e.ctrlKey || e.metaKey) && ['c', 's', 'u', 'p', 'C', 'S', 'U', 'P'].indexOf(e.key) !== -1) {
-          e.preventDefault();
-          showDemoToast("Demo Preview Only — Click 'Use & Edit This Design' to build your own portfolio & CV");
-          return false;
-        }
-      });
-
-      // Intercept direct CV download links
-      document.addEventListener('click', function(e) {
-        var cvBtn = e.target.closest('a[download], a[href*=".pdf"], .floating-cv-pill, .btn-download-cv');
-        if (cvBtn) {
-          e.preventDefault();
-          e.stopPropagation();
-          showDemoToast("Demo Preview Only — Click 'Use & Edit This Design' to build your own portfolio & CV");
-          try {
-            window.parent.postMessage({ type: 'DEMO_ACTION_BLOCKED', action: 'download_cv' }, '*');
-          } catch(_) {}
-          return false;
-        }
-      }, true);
-      ` : ''}
+      ${isDemoMode ? getDemoLockScript() : ''}
     })();
   </script>
 </body>

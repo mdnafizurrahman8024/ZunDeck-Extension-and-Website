@@ -128,10 +128,10 @@ export function assembleOfflineDraft(profile, modeId = 'sop', targetDetails = {}
   const projects = Array.isArray(profile.projects) ? profile.projects : [];
   const volunteering = Array.isArray(profile.volunteering) ? profile.volunteering : [];
 
-  const candidateName = identity.fullName || 'Md. Nafizur Rahman';
-  const candidateEmail = identity.email || 'mdnafizurrahman8024@gmail.com';
-  const candidateUni = primaryEdu.institution || 'University of Rajshahi';
-  const candidateDegree = primaryEdu.degree || 'Doctor of Veterinary Medicine (DVM)';
+  const candidateName = identity.fullName || 'Applicant';
+  const candidateEmail = identity.email || '';
+  const candidateUni = primaryEdu.institution || 'Your Institution';
+  const candidateDegree = primaryEdu.degree || 'Your Degree';
 
   const targetInst = targetDetails.institution || '[Target University / Organization]';
   const targetProgram = targetDetails.program || '[Target Degree / Role]';
@@ -162,7 +162,7 @@ export function assembleOfflineDraft(profile, modeId = 'sop', targetDetails = {}
       subject,
       salutation: `Dear ${targetPerson},`,
       paragraphs,
-      signoff: `Sincerely,\n${candidateName}\n${candidateDegree} Student | ${candidateUni}\nPortfolio: ${identity.links?.personalWebsite || 'https://mdnafizurrahman8024.github.io/'}\nEmail: ${candidateEmail}`
+      signoff: `Sincerely,\n${candidateName}\n${candidateDegree} Student | ${candidateUni}${profile.links?.personalWebsite ? `\nPortfolio: ${profile.links.personalWebsite}` : ''}${candidateEmail ? `\nEmail: ${candidateEmail}` : ''}`
     };
   }
 

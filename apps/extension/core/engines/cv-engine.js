@@ -1,12 +1,20 @@
 import { getCvTemplateById } from '../templates/cv-catalog.js';
-import { escapeHtml, sanitizeUrl } from '../security/index.js';
+import {
+  escapeHtml,
+  sanitizeUrl,
+  isProfileDemoMode,
+  getDemoLockHeadCss,
+  getDemoLockOverlayHtml,
+  getDemoLockScript
+} from '../security/index.js';
 import { generateQrSvg } from '../utils/qr-generator.js';
 import { VECTOR_PRINT_CSS } from '../exporters/pdf-print-exporter.js';
 
 export function renderCvHtml(profile, options = {}) {
-  const templateId = options.templateId || 'cv-acad-flagship';
+  const templateId = options.templateId || profile?.displayConfig?.cvTemplateId || 'cv-acad-flagship';
   const template = getCvTemplateById(templateId);
   const layout = { ...template.layout, ...(options.layoutOverrides || {}) };
+  const isDemoMode = isProfileDemoMode(profile, options);
 
   const identity = profile.identity || {};
   const links = profile.links || {};
@@ -20,10 +28,11 @@ export function renderCvHtml(profile, options = {}) {
   const volunteering = Array.isArray(profile.volunteering) ? profile.volunteering : [];
   const awards = Array.isArray(profile.awards) ? profile.awards : [];
   const references = Array.isArray(profile.references) ? profile.references : [];
+  const customSections = Array.isArray(profile.customSections) ? profile.customSections : [];
 
   const showQr = options.showQr !== undefined ? options.showQr : (layout.hasQr !== false);
-  const qrTarget = options.qrTarget || links.personalWebsite || 'https://mdnafizurrahman8024.github.io/';
-  const qrSvg = showQr ? generateQrSvg(qrTarget, { size: 76, color: layout.primaryColor || '#0d9488' }) : '';
+  const qrTarget = options.qrTarget || links.personalWebsite || (isDemoMode ? 'https://mdnafizurrahman8024.github.io/' : '');
+  const qrSvg = (showQr && qrTarget) ? generateQrSvg(qrTarget, { size: 76, color: layout.primaryColor || '#0d9488' }) : '';
 
   // Filter sections if specified by a multi-CV profile
   const includedSections = options.includedSections || template.sections || [
@@ -363,9 +372,11 @@ export function renderCvHtml(profile, options = {}) {
 
     /* Vector Print Integration */
     ${VECTOR_PRINT_CSS}
+    ${isDemoMode ? getDemoLockHeadCss() : ''}
   </style>
 </head>
-<body>
+<body class="${isDemoMode ? 'demo-view-only' : ''}">
+  ${isDemoMode ? getDemoLockOverlayHtml() : ''}
 
   <main class="cv-sheet-container" id="cv-root">
 
@@ -380,11 +391,11 @@ export function renderCvHtml(profile, options = {}) {
 
       ${(options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
         <div class="cv-photo-corner" style="position: absolute; top: 0; right: ${showQr && qrSvg ? '95px' : '0'};">
-          <img src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" style="width: 65px; height: 78px; object-fit: cover; border-radius: 4px; border: 1px solid var(--divider); display: block;" onerror="this.onerror=null; this.src='assets/ZUN.png';">
+          <img src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" style="width: 65px; height: 78px; object-fit: cover; border-radius: 4px; border: 1px solid var(--divider); display: block;" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
         </div>
       ` : ''}
 
-      <h1 class="cv-name-title">${escapeHtml(identity.fullName || 'Md. Nafizur Rahman')}</h1>
+      <h1 class="cv-name-title">${escapeHtml(identity.fullName || 'Your Full Name')}</h1>
       <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || '')}</div>
 
       <div class="cv-contact-row">
@@ -417,6 +428,7 @@ export function renderCvHtml(profile, options = {}) {
               </tr>
             </thead>
             <tbody>
+              ${isDemoMode ? `
               <tr>
                 <td><strong>Bengali</strong></td>
                 <td>C2</td>
@@ -428,7 +440,16 @@ export function renderCvHtml(profile, options = {}) {
                 <td>C1</td>
                 <td>C1</td>
                 <td>B2</td>
-              </tr>
+              </tr>` : (Array.isArray(profile.languages) && profile.languages.length ? profile.languages.map((lang) => `
+              <tr>
+                <td><strong>${escapeHtml(lang.name || '')}</strong></td>
+                <td>${escapeHtml(lang.listen || '')}</td>
+                <td>${escapeHtml(lang.read || '')}</td>
+                <td>${escapeHtml(lang.speak || '')}</td>
+              </tr>`).join('') : `
+              <tr>
+                <td colspan="4" style="color: var(--text-muted);">Add languages in Visual Editor</td>
+              </tr>`)}
             </tbody>
           </table>
         </section>
@@ -436,10 +457,17 @@ export function renderCvHtml(profile, options = {}) {
         <section class="cv-section-block">
           <h2 class="cv-section-title">Digital Skills</h2>
           <ul class="cv-entry-bullets" style="margin-left: 14px;">
-            <li>Python, R, SQL</li>
-            <li>GeoPandas &amp; Matplotlib</li>
-            <li>FastAPI &amp; React</li>
-            <li>Docker &amp; Linux</li>
+            ${(() => {
+              const allSkills = Object.values(skills || {})
+                .flatMap((cat) => Array.isArray(cat?.skills) ? cat.skills.map((s) => (typeof s === 'string' ? s : s.name)) : [])
+                .filter(Boolean);
+              if (allSkills.length) {
+                return allSkills.slice(0, 8).map((s) => `<li>${escapeHtml(s)}</li>`).join('');
+              }
+              return isDemoMode
+                ? '<li>Python, R, SQL</li><li>GeoPandas &amp; Matplotlib</li><li>FastAPI &amp; React</li><li>Docker &amp; Linux</li>'
+                : '<li>Add technical skills in Visual Editor</li>';
+            })()}
           </ul>
         </section>
       </aside>
@@ -604,7 +632,20 @@ export function renderCvHtml(profile, options = {}) {
     </div><!-- /.europass-grid-layout -->
     ` : ''}
 
+    ${customSections.length ? customSections.map((sec) => `
+      <section class="cv-section-block">
+        <h2 class="cv-section-title">${escapeHtml(sec.title || 'Additional Section')}</h2>
+        ${Array.isArray(sec.items) && sec.items.length ? `
+          <ul class="cv-entry-bullets">
+            ${sec.items.map((item) => `<li>${escapeHtml(typeof item === 'string' ? item : (item.title || item.description || ''))}</li>`).join('')}
+          </ul>
+        ` : (sec.content ? `<div class="cv-entry-desc">${escapeHtml(sec.content)}</div>` : '')}
+      </section>
+    `).join('') : ''}
+
   </main>
+
+  ${isDemoMode ? `<script>${getDemoLockScript()}</script>` : ''}
 
 </body>
 </html>`;

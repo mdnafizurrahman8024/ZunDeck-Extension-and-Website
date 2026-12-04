@@ -1,15 +1,15 @@
 import { escapeHtml, sanitizeUrl } from '../security/index.js';
 
-export function generateSeoTags(profile, canonicalUrl = 'https://mdnafizurrahman8024.github.io/') {
+export function generateSeoTags(profile, canonicalUrl = '') {
   const identity = profile.identity || {};
   const meta = profile.meta || {};
   const links = profile.links || {};
 
-  const title = escapeHtml(meta.title || `${identity.fullName} | Portfolio`);
-  const description = escapeHtml(meta.description || identity.tagline || `${identity.fullName} Portfolio`);
+  const title = escapeHtml(meta.title || `${identity.fullName || 'Portfolio'} | Portfolio`);
+  const description = escapeHtml(meta.description || identity.tagline || `${identity.fullName || 'Professional'} Portfolio`);
   const author = escapeHtml(identity.fullName || '');
-  const bannerUrl = sanitizeUrl(identity.banner || 'Banner.png');
-  const safeCanonical = sanitizeUrl(canonicalUrl);
+  const bannerUrl = identity.banner ? sanitizeUrl(identity.banner) : '';
+  const safeCanonical = canonicalUrl ? sanitizeUrl(canonicalUrl) : '';
 
   const sameAsLinks = [
     links.scholar,

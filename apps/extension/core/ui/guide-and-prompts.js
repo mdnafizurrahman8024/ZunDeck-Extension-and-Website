@@ -186,14 +186,14 @@ export function renderPromptsListHtml(prompts = []) {
   }
 
   return prompts.map((item, idx) => `
-    <div class="gp-prompt-card" data-idx="${idx}" data-category="${item.category}">
+    <div class="gp-prompt-card" data-idx="${idx}" data-prompt-id="${escapeHtml(item.id)}" data-category="${item.category}">
       <div class="gp-card-header">
         <span class="gp-category-tag">${escapeHtml(item.categoryLabel)}</span>
         <div class="gp-card-actions">
-          <button type="button" class="btn-copy-prompt" data-copy-prompt="${idx}" title="Copy full structured prompt to clipboard">
+          <button type="button" class="btn-copy-prompt" data-copy-prompt="${idx}" data-prompt-id="${escapeHtml(item.id)}" title="Copy full structured prompt to clipboard">
             <i class="fa-solid fa-copy"></i> Copy
           </button>
-          <button type="button" class="btn-use-prompt" data-use-prompt="${idx}" title="Send directly to Vibe Agent">
+          <button type="button" class="btn-use-prompt" data-use-prompt="${idx}" data-prompt-id="${escapeHtml(item.id)}" title="Send directly to Vibe Agent">
             <i class="fa-solid fa-arrow-turn-down"></i> Use Prompt
           </button>
         </div>
@@ -298,10 +298,11 @@ export class GuideAndPromptsController {
       const btnUse = e.target.closest('[data-use-prompt]');
       if (btnUse) {
         e.preventDefault();
+        const promptId = btnUse.getAttribute('data-prompt-id');
         const idx = parseInt(btnUse.getAttribute('data-use-prompt'), 10);
-        const item = PROMPT_LIBRARY[idx];
+        const item = (promptId ? PROMPT_LIBRARY.find((p) => p.id === promptId) : null) || PROMPT_LIBRARY[idx];
         if (item) {
-          this.onSelectPrompt(item.prompt);
+          this.onSelectPrompt(item.prompt, { autoRun: true, title: item.title });
         }
         return;
       }
@@ -310,8 +311,9 @@ export class GuideAndPromptsController {
       const btnCopy = e.target.closest('[data-copy-prompt]');
       if (btnCopy) {
         e.preventDefault();
+        const promptId = btnCopy.getAttribute('data-prompt-id');
         const idx = parseInt(btnCopy.getAttribute('data-copy-prompt'), 10);
-        const item = PROMPT_LIBRARY[idx];
+        const item = (promptId ? PROMPT_LIBRARY.find((p) => p.id === promptId) : null) || PROMPT_LIBRARY[idx];
         if (item && item.prompt) {
           try {
             await navigator.clipboard.writeText(item.prompt);

@@ -1,5 +1,6 @@
 import { renderPortfolioHtml } from '../engines/portfolio-engine.js';
 import { renderCvHtml } from '../engines/cv-engine.js';
+import { isProfileDemoMode } from '../security/demo-lock.js';
 
 export const VIEWPORT_PRESETS = {
   laptop: { width: '1440px', label: 'Laptop (1440px)', icon: 'fa-solid fa-laptop' },
@@ -15,27 +16,57 @@ export class LivePreviewController {
     this.viewport = options.viewport || 'laptop';
     this.mode = options.mode || 'portfolio'; // 'portfolio' | 'cv'
     this.templateId = options.templateId || 'acad-flagship';
+    this.cvTemplateId = options.cvTemplateId || 'cv-acad-flagship';
     this.theme = options.theme || 'dark';
     this.showQr = options.showQr !== false;
+    this.showPhoto = options.showPhoto !== false;
+    this.includedSections = options.includedSections || null;
+    this.isDemoMode = options.isDemoMode;
     this.profile = options.profile || null;
     this.popoutWindow = null;
     this.renderDebounceTimer = null;
-    this.debounceMs = options.debounceMs || 50;
+    this.debounceMs = options.debounceMs || 40;
     this.onRenderComplete = typeof options.onRenderComplete === 'function' ? options.onRenderComplete : () => {};
   }
 
-  setProfile(profile) {
+  setProfile(profile, options = {}) {
     this.profile = profile;
+    if (typeof options.isDemoMode === 'boolean') {
+      this.isDemoMode = options.isDemoMode;
+    } else if (profile?.meta?.isCustomWorkspace) {
+      this.isDemoMode = false;
+    }
+    this.scheduleUpdate();
+  }
+
+  setDemoMode(isDemo) {
+    this.isDemoMode = Boolean(isDemo);
     this.scheduleUpdate();
   }
 
   setMode(mode) {
-    this.mode = mode;
+    this.mode = mode === 'cv' ? 'cv' : 'portfolio';
     this.scheduleUpdate();
   }
 
   setTemplateId(templateId) {
+    if (this.mode === 'cv') {
+      this.cvTemplateId = templateId;
+    }
     this.templateId = templateId;
+    this.scheduleUpdate();
+  }
+
+  setCvTemplateId(cvTemplateId) {
+    this.cvTemplateId = cvTemplateId;
+    if (this.mode === 'cv') {
+      this.templateId = cvTemplateId;
+    }
+    this.scheduleUpdate();
+  }
+
+  setIncludedSections(sections) {
+    this.includedSections = Array.isArray(sections) ? sections : null;
     this.scheduleUpdate();
   }
 
@@ -46,6 +77,11 @@ export class LivePreviewController {
 
   setShowQr(showQr) {
     this.showQr = showQr;
+    this.scheduleUpdate();
+  }
+
+  setShowPhoto(showPhoto) {
+    this.showPhoto = showPhoto;
     this.scheduleUpdate();
   }
 
@@ -63,18 +99,25 @@ export class LivePreviewController {
 
   generateHtml() {
     if (!this.profile) return '<!DOCTYPE html><html><body><p>No profile loaded.</p></body></html>';
+    const resolvedDemo = isProfileDemoMode(this.profile, { isDemoMode: this.isDemoMode });
 
     if (this.mode === 'cv') {
+      const targetCvTpl = this.profile?.displayConfig?.cvTemplateId || this.cvTemplateId || this.templateId || 'cv-acad-flagship';
       return renderCvHtml(this.profile, {
-        templateId: this.templateId,
+        templateId: targetCvTpl,
         theme: this.theme,
-        showQr: this.showQr
+        showQr: this.showQr,
+        showPhoto: this.showPhoto,
+        includedSections: this.includedSections || undefined,
+        isDemoMode: resolvedDemo
       });
     }
 
+    const targetPortTpl = this.profile?.displayConfig?.portfolioTemplateId || this.templateId || 'acad-flagship';
     return renderPortfolioHtml(this.profile, {
-      templateId: this.templateId,
-      theme: this.theme
+      templateId: targetPortTpl,
+      theme: this.theme,
+      isDemoMode: resolvedDemo
     });
   }
 
@@ -85,14 +128,12 @@ export class LivePreviewController {
       this.iframe.srcdoc = html;
     }
 
-    // Update Pop-out window if open
     if (this.popoutWindow && !this.popoutWindow.closed) {
       try {
         this.popoutWindow.document.open();
         this.popoutWindow.document.write(html);
         this.popoutWindow.document.close();
       } catch (err) {
-        // Cross-window or closed
         this.popoutWindow = null;
       }
     }
@@ -120,7 +161,6 @@ export class LivePreviewController {
       return this.popoutWindow;
     }
 
-    const title = this.mode === 'cv' ? 'ZunDeck CV Live Preview' : 'ZunDeck Portfolio Live Preview';
     const features = 'width=1200,height=900,menubar=no,toolbar=no,location=no,status=no';
     this.popoutWindow = window.open('about:blank', 'zundeck-live-popout', features);
 

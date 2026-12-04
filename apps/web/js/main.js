@@ -33,7 +33,8 @@ import {
   sendNoteToTarget,
   formatNoteDate
 } from '../../core/ui/notes-scratchpad.js';
-import { loadPrivateVault, savePrivateVault } from '../../core/storage/vault-storage.js';
+import { loadPrivateVault, savePrivateVault, workspaceStore } from '../../core/storage/index.js';
+import { DEMO_LOCK_MESSAGE } from '../../core/security/demo-lock.js';
 import { VisualEditorController } from '../../core/ui/visual-editor.js';
 import { LivePreviewController } from '../../core/ui/live-preview.js';
 import { CapturePanelController } from '../../core/ui/capture-panel.js';
@@ -43,8 +44,8 @@ import { MatcherPanelController } from '../../core/ui/matcher-panel.js';
 import { GuideAndPromptsController } from '../../core/ui/guide-and-prompts.js';
 import { DeployPanelController } from '../../core/ui/deploy-panel.js';
 
-let activeProfile = getMotherShowcaseFallback();
-let studioMode = 'portfolio'; // 'portfolio' | 'cv' | 'letters' | 'notes' | 'editor' | 'capture' | 'vibe' | 'matcher' | 'deploy'
+let activeProfile = workspaceStore.getState().profile;
+let studioMode = workspaceStore.getState().studioMode; // 'portfolio' | 'cv' | 'letters' | 'notes' | 'editor' | 'capture' | 'vibe' | 'matcher' | 'deploy'
 let visualEditor = null;
 let editorLivePreview = null;
 let webCapturePanel = null;
@@ -52,9 +53,9 @@ let webVibeStudio = null;
 let webMatcherPanel = null;
 let webGuidePrompts = null;
 let webDeployPanel = null;
-let activePortfolioTemplateId = 'acad-flagship';
-let activeCvTemplateId = 'cv-acad-flagship';
-let activeCvProfileId = 'cv-acad-flagship-profile';
+let activePortfolioTemplateId = workspaceStore.getState().activePortfolioTemplateId;
+let activeCvTemplateId = workspaceStore.getState().activeCvTemplateId;
+let activeCvProfileId = workspaceStore.getState().activeCvProfileId;
 let activeLetterModeId = 'sop';
 let activeLetterDraftId = null;
 let webNotes = [];
@@ -305,16 +306,14 @@ function renderCatalog() {
 
 function selectTemplate(templateId) {
   if (studioMode === 'portfolio') {
-    activePortfolioTemplateId = templateId;
+    workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId });
     const tpl = getTemplateById(templateId);
     if (tpl) dom.labelActiveTemplate.textContent = tpl.name;
   } else {
-    activeCvTemplateId = templateId;
+    workspaceStore.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId });
     const tpl = getCvTemplateById(templateId);
     if (tpl) dom.labelActiveTemplate.textContent = tpl.name;
   }
-  renderCatalog();
-  updatePreview();
 }
 
 function setViewport(viewport) {
@@ -358,22 +357,26 @@ function setViewport(viewport) {
 }
 
 function updatePreview() {
+  const state = workspaceStore.getState();
+  activeProfile = state.profile;
   if (!activeProfile) return;
 
   if (studioMode === 'portfolio') {
     const markup = renderPortfolioHtml(activeProfile, {
-      templateId: activePortfolioTemplateId,
-      theme: activeTheme
+      templateId: state.activePortfolioTemplateId,
+      theme: state.activeTheme,
+      isDemoMode: state.isDemoMode
     });
     dom.previewIframe.srcdoc = markup;
   } else if (studioMode === 'cv') {
     const cvProfiles = getCvProfiles(activeProfile);
-    const activeCvProf = cvProfiles.find((p) => p.id === activeCvProfileId) || cvProfiles[0];
+    const activeCvProf = cvProfiles.find((p) => p.id === state.activeCvProfileId) || cvProfiles[0];
     const markup = renderCvHtml(activeProfile, {
-      templateId: activeCvTemplateId,
+      templateId: state.activeCvTemplateId,
       showQr,
       showPhoto: showCvPhoto,
-      includedSections: activeCvProf?.includedSections
+      includedSections: activeCvProf?.includedSections,
+      isDemoMode: state.isDemoMode
     });
     dom.previewIframe.srcdoc = markup;
   }
@@ -382,6 +385,7 @@ function updatePreview() {
 function switchStudioMode(mode) {
   studioMode = mode;
   activeCategory = 'all';
+  workspaceStore.dispatch({ type: 'SET_STUDIO_MODE', mode });
 
   dom.tabModePortfolio.classList.toggle('active', mode === 'portfolio');
   dom.tabModeCv.classList.toggle('active', mode === 'cv');
@@ -503,11 +507,7 @@ function switchStudioMode(mode) {
     dom.btnPullFromMaster.style.display = 'none';
 
     dom.labelActiveTemplate.textContent = 'No-Code Visual Editor & Real-Time Live Preview';
-    if (!isCustomWorkspace) {
-      cloneBlueprintIntoWorkspace();
-    } else {
-      initVisualEditor();
-    }
+    initVisualEditor();
   } else if (mode === 'capture') {
     dom.catalogSidebar.style.display = 'none';
     dom.workbenchCanvas.style.display = 'none';
@@ -592,34 +592,65 @@ function switchStudioMode(mode) {
 }
 
 function initVisualEditor() {
+  const state = workspaceStore.getState();
+  const previewMode = state.editorPreviewMode || 'portfolio';
+  const targetTpl = previewMode === 'cv' ? state.activeCvTemplateId : state.activePortfolioTemplateId;
+  const cvProfiles = getCvProfiles(state.profile);
+  const activeCvProf = cvProfiles.find((p) => p.id === state.activeCvProfileId) || cvProfiles[0];
+
   if (!editorLivePreview) {
     editorLivePreview = new LivePreviewController({
       iframe: dom.editorPreviewIframe,
       wrapper: dom.editorDeviceFrame,
       viewport: activeViewport,
-      mode: 'portfolio',
-      templateId: activePortfolioTemplateId,
+      mode: previewMode,
+      templateId: targetTpl,
+      cvTemplateId: state.activeCvTemplateId,
+      includedSections: activeCvProf?.includedSections,
       theme: activeTheme,
-      profile: activeProfile
+      showQr,
+      showPhoto: showCvPhoto,
+      isDemoMode: state.isDemoMode,
+      profile: state.profile
     });
   } else {
-    editorLivePreview.setProfile(activeProfile);
-    editorLivePreview.setTemplateId(activePortfolioTemplateId);
+    editorLivePreview.mode = previewMode;
+    editorLivePreview.templateId = targetTpl;
+    editorLivePreview.cvTemplateId = state.activeCvTemplateId;
+    editorLivePreview.includedSections = activeCvProf?.includedSections || null;
+    editorLivePreview.isDemoMode = state.isDemoMode;
+    editorLivePreview.setProfile(state.profile, { isDemoMode: state.isDemoMode });
     editorLivePreview.setViewport(activeViewport);
+  }
+
+  const btnEdPort = document.getElementById('btn-editor-mode-portfolio');
+  const btnEdCv = document.getElementById('btn-editor-mode-cv');
+  if (btnEdPort && btnEdCv) {
+    btnEdPort.className = previewMode === 'portfolio' ? 'btn-sm btn-primary active' : 'btn-sm btn-outline';
+    btnEdCv.className = previewMode === 'cv' ? 'btn-sm btn-primary active' : 'btn-sm btn-outline';
   }
 
   if (!visualEditor) {
     visualEditor = new VisualEditorController({
-      profile: activeProfile,
+      profile: state.profile,
+      isDemoMode: state.isDemoMode,
+      activeCvProfileId: state.activeCvProfileId,
+      activePortfolioTemplateId: state.activePortfolioTemplateId,
+      activeCvTemplateId: state.activeCvTemplateId,
       container: dom.visualEditorContainer,
+      onRequestCloneToBlank: () => cloneBlueprintIntoWorkspace({ switchToEditor: true }),
+      onSelectTemplate: ({ type, templateId }) => {
+        if (type === 'cv') {
+          workspaceStore.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId });
+        } else {
+          workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId });
+        }
+      },
+      onSwitchPreviewMode: (mode) => {
+        workspaceStore.dispatch({ type: 'SET_EDITOR_PREVIEW_MODE', mode });
+      },
       onChange: (updatedProfile) => {
-        activeProfile = updatedProfile;
-        if (editorLivePreview) {
-          editorLivePreview.setProfile(activeProfile);
-        }
-        if (studioMode === 'portfolio' || studioMode === 'cv') {
-          updatePreview();
-        }
+        workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updatedProfile, isDemoMode: false });
       },
       onStatusChange: (status) => {
         if (dom.editorAutoSaveStatus) {
@@ -628,7 +659,7 @@ function initVisualEditor() {
             dom.editorAutoSaveStatus.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
           } else {
             dom.editorAutoSaveStatus.className = 'auto-save-status-badge saved';
-            dom.editorAutoSaveStatus.innerHTML = '<i class="fa-solid fa-check"></i> Auto-Saved locally (2s)';
+            dom.editorAutoSaveStatus.innerHTML = '<i class="fa-solid fa-check"></i> Auto-Saved locally';
           }
         }
         if (dom.syncLabel) {
@@ -638,7 +669,12 @@ function initVisualEditor() {
     });
     visualEditor.render();
   } else {
-    visualEditor.setProfile(activeProfile);
+    visualEditor.setProfile(state.profile, {
+      isDemoMode: state.isDemoMode,
+      activeCvProfileId: state.activeCvProfileId,
+      activePortfolioTemplateId: state.activePortfolioTemplateId,
+      activeCvTemplateId: state.activeCvTemplateId
+    });
   }
 
   if (editorLivePreview) {
@@ -653,16 +689,14 @@ function initCaptureWorkspace() {
       isExtension: false,
       onStageBatch: (batch) => {
         const review = new StagingReviewController({
-          activeProfile,
+          activeProfile: workspaceStore.getState().profile,
           stagedBatch: batch,
           onConfirm: (merged) => {
-            activeProfile = merged;
-            if (visualEditor) visualEditor.setProfile(activeProfile);
-            if (editorLivePreview) editorLivePreview.setProfile(activeProfile);
-            if (webVibeStudio) webVibeStudio.setProfile(activeProfile);
-            if (webMatcherPanel) webMatcherPanel.setProfile(activeProfile);
-            updatePreview();
-            savePrivateVault({ profile: activeProfile }).catch(() => {});
+            merged.meta = merged.meta || {};
+            merged.meta.isCustomWorkspace = true;
+            merged.meta.isDemoMode = false;
+            workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: merged, isDemoMode: false });
+            savePrivateVault({ profile: merged, isCustom: true }).catch(() => {});
           }
         });
         review.show();
@@ -673,35 +707,41 @@ function initCaptureWorkspace() {
 }
 
 function initVibeWorkspace() {
+  const state = workspaceStore.getState();
   if (!webVibeStudio && dom.webVibePanelMount) {
     webVibeStudio = new VibeStudioController({
       container: dom.webVibePanelMount,
-      profile: activeProfile,
+      profile: state.profile,
+      isDemoMode: state.isDemoMode,
       isExtension: false,
+      onRequestCloneToBlank: () => cloneBlueprintIntoWorkspace({ switchToEditor: false }),
       onProfileUpdated: (updated) => {
-        activeProfile = updated;
-        if (visualEditor) visualEditor.setProfile(activeProfile);
-        if (editorLivePreview) editorLivePreview.setProfile(activeProfile);
-        if (webMatcherPanel) webMatcherPanel.setProfile(activeProfile);
-        updatePreview();
-        savePrivateVault({ profile: activeProfile }).catch(() => {});
+        updated.meta = updated.meta || {};
+        updated.meta.isCustomWorkspace = true;
+        updated.meta.isDemoMode = false;
+        workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updated, isDemoMode: false });
+        savePrivateVault({ profile: updated, isCustom: true }).catch(() => {});
       }
     });
     webVibeStudio.init();
   } else if (webVibeStudio) {
-    webVibeStudio.setProfile(activeProfile);
+    webVibeStudio.setProfile(state.profile, { isDemoMode: state.isDemoMode });
   }
 }
 
 function initMatcherWorkspace() {
+  const state = workspaceStore.getState();
   if (!webMatcherPanel && dom.webMatcherPanelMount) {
     webMatcherPanel = new MatcherPanelController({
       container: dom.webMatcherPanelMount,
-      profile: activeProfile,
+      profile: state.profile,
       isExtension: false,
       onTailorCv: (tailoredProfile, updatedProfile) => {
-        activeProfile = updatedProfile;
-        activeCvProfileId = tailoredProfile.id;
+        updatedProfile.meta = updatedProfile.meta || {};
+        updatedProfile.meta.isCustomWorkspace = true;
+        updatedProfile.meta.isDemoMode = false;
+        workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updatedProfile, isDemoMode: false });
+        workspaceStore.dispatch({ type: 'SELECT_CV_PROFILE', cvProfileId: tailoredProfile.id });
         switchStudioMode('cv');
       },
       onGenerateLetter: (draftScaffold) => {
@@ -715,7 +755,7 @@ function initMatcherWorkspace() {
     });
     webMatcherPanel.render();
   } else if (webMatcherPanel) {
-    webMatcherPanel.setProfile(activeProfile);
+    webMatcherPanel.setProfile(state.profile);
   }
 }
 
@@ -723,13 +763,19 @@ function initGuideModal() {
   if (!webGuidePrompts && dom.webGuidePanelMount) {
     webGuidePrompts = new GuideAndPromptsController({
       container: dom.webGuidePanelMount,
-      onSelectPrompt: (promptText) => {
-        if (dom.guidePromptsModal) dom.guidePromptsModal.style.display = 'none';
+      onSelectPrompt: (promptText, opts = {}) => {
+        if (dom.guidePromptsModal) {
+          dom.guidePromptsModal.style.display = 'none';
+          dom.guidePromptsModal.setAttribute('aria-hidden', 'true');
+        }
         switchStudioMode('vibe');
         const input = document.getElementById('input-vibe-prompt');
         if (input) {
           input.value = promptText;
           input.focus();
+        }
+        if (opts?.autoRun && webVibeStudio) {
+          webVibeStudio.handleUserMessage(promptText);
         }
       }
     });
@@ -742,10 +788,13 @@ function initGuideModal() {
 }
 
 function initDeployWorkspace() {
+  const state = workspaceStore.getState();
   if (!webDeployPanel && dom.webDeployPanelMount) {
     webDeployPanel = new DeployPanelController({
       container: dom.webDeployPanelMount,
-      getActiveProfile: () => activeProfile,
+      getActiveProfile: () => workspaceStore.getState().profile,
+      getIsDemoMode: () => workspaceStore.getState().isDemoMode,
+      onRequestCloneToBlank: () => cloneBlueprintIntoWorkspace({ switchToEditor: false }),
       onStatusUpdate: () => {}
     });
     webDeployPanel.init();
@@ -838,16 +887,26 @@ async function saveActiveWebNote() {
 }
 
 function syncSenderDetailsFromProfile() {
-  const identity = activeProfile?.identity || {};
-  const education = (activeProfile?.education || [])[0] || {};
+  const state = workspaceStore.getState();
+  const identity = state.profile?.identity || {};
+  const education = (state.profile?.education || [])[0] || {};
 
-  dom.sheetSenderName.textContent = identity.fullName || 'Md. Nafizur Rahman';
-  dom.sheetSenderSub.textContent = `${education.degree || 'Doctor of Veterinary Medicine (DVM)'} • ${education.institution || 'University of Rajshahi'}`;
-  dom.sheetSenderContact.innerHTML = `
-    <div>${identity.email || 'mdnafizurrahman8024@gmail.com'}</div>
-    <div>${identity.location?.city || 'Rajshahi'}, ${identity.location?.country || 'Bangladesh'}</div>
-    <div>${(activeProfile?.links?.personalWebsite || 'https://mdnafizurrahman8024.github.io/').replace('https://', '')}</div>
-  `;
+  if (state.isDemoMode) {
+    dom.sheetSenderName.textContent = 'Read-Only Demo Locked';
+    dom.sheetSenderSub.textContent = 'Click "Use & Edit This Design" to compose your personal letters';
+    dom.sheetSenderContact.innerHTML = '<div>Demo Protection Active</div>';
+  } else {
+    dom.sheetSenderName.textContent = identity.fullName || 'Your Full Name';
+    const subParts = [education.degree || identity.roleBadge, education.institution].filter(Boolean);
+    dom.sheetSenderSub.textContent = subParts.join(' • ') || 'Degree / Role • Your Institution';
+    const loc = [identity.location?.city, identity.location?.country].filter(Boolean).join(', ');
+    const webUrl = (state.profile?.links?.personalWebsite || '').replace(/^https?:\/\//, '');
+    dom.sheetSenderContact.innerHTML = `
+      <div>${identity.email || 'your.email@domain.com'}</div>
+      <div>${loc || 'City, Country'}</div>
+      <div>${webUrl || 'your-portfolio-url'}</div>
+    `;
+  }
 
   if (!dom.letterInputDate.value) {
     dom.letterInputDate.value = new Date().toLocaleDateString('en-US', {
@@ -980,18 +1039,19 @@ function handleSaveDraft() {
 }
 
 function getLetterExportData() {
-  const identity = activeProfile?.identity || {};
-  const education = (activeProfile?.education || [])[0] || {};
+  const state = workspaceStore.getState();
+  const identity = state.profile?.identity || {};
+  const education = (state.profile?.education || [])[0] || {};
 
   return {
     sender: {
-      name: identity.fullName || 'Md. Nafizur Rahman',
-      role: education.degree || 'Doctor of Veterinary Medicine (DVM)',
-      institution: education.institution || 'University of Rajshahi',
-      email: identity.email || 'mdnafizurrahman8024@gmail.com',
+      name: identity.fullName || 'Your Full Name',
+      role: education.degree || identity.roleBadge || '',
+      institution: education.institution || '',
+      email: identity.email || '',
       phone: identity.phone || '',
-      location: `${identity.location?.city || 'Rajshahi'}, ${identity.location?.country || 'Bangladesh'}`,
-      website: activeProfile?.links?.personalWebsite || 'https://mdnafizurrahman8024.github.io/'
+      location: [identity.location?.city, identity.location?.country].filter(Boolean).join(', '),
+      website: state.profile?.links?.personalWebsite || ''
     },
     recipient: {
       name: dom.letterInputRecipient.value.trim(),
@@ -1006,7 +1066,27 @@ function getLetterExportData() {
   };
 }
 
+function guardDemoExport() {
+  if (!workspaceStore.getState().isDemoMode) return false;
+  if (dom.btnCloneBlueprint) {
+    dom.btnCloneBlueprint.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
+    dom.btnCloneBlueprint.style.transform = 'scale(1.06)';
+    dom.btnCloneBlueprint.style.boxShadow = '0 0 15px rgba(13, 148, 136, 0.6)';
+    setTimeout(() => {
+      dom.btnCloneBlueprint.style.transform = '';
+      dom.btnCloneBlueprint.style.boxShadow = '';
+    }, 1000);
+  }
+  const banner = document.getElementById('demo-lock-banner');
+  if (banner) {
+    banner.style.boxShadow = '0 0 14px rgba(245, 158, 11, 0.45)';
+    setTimeout(() => { banner.style.boxShadow = ''; }, 1000);
+  }
+  return true;
+}
+
 function exportLetterDocxFile() {
+  if (guardDemoExport()) return;
   const data = getLetterExportData();
   const buf = exportLetterDocx(data);
   const blob = new Blob([buf], {
@@ -1023,6 +1103,7 @@ function exportLetterDocxFile() {
 }
 
 function exportLetterMarkdownFile() {
+  if (guardDemoExport()) return;
   const data = getLetterExportData();
   const md = exportLetterMarkdown(data);
   const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
@@ -1037,6 +1118,7 @@ function exportLetterMarkdownFile() {
 }
 
 function copyLetterTextToClipboard() {
+  if (guardDemoExport()) return;
   const data = getLetterExportData();
   const plainText = exportLetterPlainText(data);
   navigator.clipboard.writeText(plainText).then(() => {
@@ -1048,6 +1130,7 @@ function copyLetterTextToClipboard() {
 }
 
 function printLetterPdf() {
+  if (guardDemoExport()) return;
   const data = getLetterExportData();
   const html = renderLetterHtml(data);
   const printWin = window.open('', '_blank');
@@ -1114,6 +1197,7 @@ function closeLetterVerifyModal() {
 }
 
 function exportCurrentDocument() {
+  if (guardDemoExport()) return;
   if (studioMode === 'portfolio') {
     exportPortfolioHtml();
   } else if (studioMode === 'cv') {
@@ -1124,15 +1208,18 @@ function exportCurrentDocument() {
 }
 
 function exportPortfolioHtml() {
-  const markup = renderPortfolioHtml(activeProfile, {
-    templateId: activePortfolioTemplateId,
-    theme: activeTheme
+  if (guardDemoExport()) return;
+  const state = workspaceStore.getState();
+  const markup = renderPortfolioHtml(state.profile, {
+    templateId: state.activePortfolioTemplateId,
+    theme: state.activeTheme,
+    isDemoMode: false
   });
   const blob = new Blob([markup], { type: 'text/html;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${activePortfolioTemplateId}-portfolio.html`;
+  a.download = `${state.activePortfolioTemplateId}-portfolio.html`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1140,11 +1227,13 @@ function exportPortfolioHtml() {
 }
 
 function exportWebsiteZip() {
+  if (guardDemoExport()) return;
   try {
-    const bundle = generateStaticPortfolioBundle(activeProfile, {
-      portfolioTemplateId: activePortfolioTemplateId,
-      cvTemplateId: activeCvTemplateId,
-      owner: activeProfile.identity?.shortName || 'user'
+    const state = workspaceStore.getState();
+    const bundle = generateStaticPortfolioBundle(state.profile, {
+      portfolioTemplateId: state.activePortfolioTemplateId,
+      cvTemplateId: state.activeCvTemplateId,
+      owner: state.profile.identity?.shortName || 'user'
     });
     const zipFiles = bundle.map((f) => ({
       name: f.path,
@@ -1155,7 +1244,7 @@ function exportWebsiteZip() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${(activeProfile.identity?.shortName || 'zundeck')}-website-bundle.zip`;
+    a.download = `${(state.profile.identity?.shortName || 'zundeck')}-website-bundle.zip`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -1166,6 +1255,7 @@ function exportWebsiteZip() {
 }
 
 function printDocumentPdf(pageSize = 'a4') {
+  if (guardDemoExport()) return;
   if (studioMode === 'letters') {
     printLetterPdf();
     return;
@@ -1193,14 +1283,15 @@ function printDocumentPdf(pageSize = 'a4') {
 }
 
 function exportProfileJson() {
-  const sanitized = JSON.parse(JSON.stringify(activeProfile));
+  if (guardDemoExport()) return;
+  const sanitized = JSON.parse(JSON.stringify(workspaceStore.getState().profile));
   if (sanitized.identity?.secretKeys) delete sanitized.identity.secretKeys;
   const jsonStr = JSON.stringify(sanitized, null, 2);
   const blob = new Blob([jsonStr], { type: 'application/json;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${activeProfile.identity?.shortName || 'profile'}-zundeck.json`;
+  a.download = `${sanitized.identity?.shortName || 'profile'}-zundeck.json`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1208,6 +1299,7 @@ function exportProfileJson() {
 }
 
 function handleExportAction(action) {
+  if (guardDemoExport()) return;
   switch (action) {
     case 'portfolio-html':
       exportPortfolioHtml();
@@ -1516,54 +1608,94 @@ function initPanelResizer() {
 }
 
 // --- Mother Showcase Blueprint Clone-on-Edit & Reset Demo ---
-let isCustomWorkspace = false;
+let isCustomWorkspace = !workspaceStore.getState().isDemoMode;
 
 function updateBlueprintStatusUi() {
-  if (dom.badgeBlueprint) dom.badgeBlueprint.style.display = isCustomWorkspace ? 'none' : 'inline-flex';
-  if (dom.btnCloneBlueprint) dom.btnCloneBlueprint.style.display = isCustomWorkspace ? 'none' : 'inline-flex';
-  if (dom.btnResetBlueprint) dom.btnResetBlueprint.style.display = isCustomWorkspace ? 'inline-flex' : 'none';
+  const state = workspaceStore.getState();
+  const isDemo = state.isDemoMode;
+  isCustomWorkspace = !isDemo;
+
+  if (dom.badgeBlueprint) dom.badgeBlueprint.style.display = isDemo ? 'inline-flex' : 'none';
+  if (dom.btnCloneBlueprint) dom.btnCloneBlueprint.style.display = isDemo ? 'inline-flex' : 'none';
+  if (dom.btnResetBlueprint) dom.btnResetBlueprint.style.display = isDemo ? 'none' : 'inline-flex';
+
+  const demoLockBanner = document.getElementById('demo-lock-banner');
+  if (demoLockBanner) {
+    demoLockBanner.style.display = isDemo ? 'flex' : 'none';
+  }
+
+  const lockTargets = [
+    dom.btnExportDropdownToggle,
+    dom.btnExportHtml,
+    dom.btnPrintPdf,
+    dom.btnExportDocx,
+    dom.btnLetterCopy,
+    dom.btnLetterExportMd,
+    dom.btnLetterPrintPdf,
+    dom.btnLetterExportDocx,
+    dom.btnSyncToMaster,
+    dom.btnPullFromMaster,
+    ...Array.from(dom.exportMenuItems || [])
+  ];
+
+  lockTargets.forEach((btn) => {
+    if (!btn) return;
+    if (isDemo) {
+      if (!btn.hasAttribute('data-orig-title')) {
+        btn.setAttribute('data-orig-title', btn.getAttribute('title') || '');
+      }
+      btn.disabled = true;
+      btn.classList.add('demo-locked-btn');
+      btn.setAttribute('title', DEMO_LOCK_MESSAGE);
+      btn.setAttribute('aria-disabled', 'true');
+    } else {
+      btn.disabled = false;
+      btn.classList.remove('demo-locked-btn');
+      btn.removeAttribute('aria-disabled');
+      const orig = btn.getAttribute('data-orig-title');
+      if (orig !== null) btn.setAttribute('title', orig);
+    }
+  });
 }
 
-async function cloneBlueprintIntoWorkspace() {
+async function cloneBlueprintIntoWorkspace({ switchToEditor = true } = {}) {
+  const state = workspaceStore.dispatch({
+    type: 'CLONE_DESIGN_TO_BLANK',
+    portfolioTemplateId: activePortfolioTemplateId,
+    cvTemplateId: activeCvTemplateId,
+    switchToEditor
+  });
+  activeProfile = state.profile;
   isCustomWorkspace = true;
-  // Deep clone preserving 100% design, layout architecture, animations, and gradient borders while stripping personal details into a clean starter canvas
-  activeProfile = cloneDesignWithBlankData(activeProfile);
-  activeProfile.meta = activeProfile.meta || {};
-  activeProfile.meta.source = 'custom-user-workspace';
-  activeProfile.meta.isCustomWorkspace = true;
-  activeProfile.meta.isDemoMode = false;
-  await savePrivateVault({ profile: activeProfile, isCustom: true });
-  updateBlueprintStatusUi();
-  if (visualEditor) visualEditor.setProfile(activeProfile);
-  if (editorLivePreview) editorLivePreview.setProfile(activeProfile);
 
-  // Switch to Visual Editor so user immediately sees their blank starter canvas ready to fill
-  switchStudioMode('editor');
+  if (switchToEditor) {
+    switchStudioMode('editor');
+  } else {
+    initVisualEditor();
+  }
 
-  updatePreview();
   if (dom.syncLabel) dom.syncLabel.textContent = 'Custom Private Workspace';
   const popoverSyncStatus = document.getElementById('popover-sync-status');
   if (popoverSyncStatus) popoverSyncStatus.textContent = 'Custom Workspace Active';
+  return activeProfile;
 }
 
 async function resetToOriginalDemo() {
   if (!confirm('Reset workspace back to pristine Mother Showcase demo blueprint? Any unsaved edits will be replaced.')) {
     return;
   }
+  const state = workspaceStore.dispatch({ type: 'RESET_TO_DEMO' });
+  activeProfile = state.profile;
   isCustomWorkspace = false;
-  activeProfile = getMotherShowcaseFallback();
-  await savePrivateVault({ profile: activeProfile, isCustom: false });
-  updateBlueprintStatusUi();
-  if (visualEditor) visualEditor.setProfile(activeProfile);
-  if (editorLivePreview) editorLivePreview.setProfile(activeProfile);
-  updatePreview();
   if (dom.syncLabel) dom.syncLabel.textContent = 'Mother Showcase Synced';
   const popoverSyncStatus = document.getElementById('popover-sync-status');
   if (popoverSyncStatus) popoverSyncStatus.textContent = 'Active (Live Mirror)';
 }
 
 function initBlueprintControls() {
-  if (dom.btnCloneBlueprint) dom.btnCloneBlueprint.addEventListener('click', cloneBlueprintIntoWorkspace);
+  if (dom.btnCloneBlueprint) dom.btnCloneBlueprint.addEventListener('click', () => cloneBlueprintIntoWorkspace({ switchToEditor: true }));
+  const btnBannerClone = document.getElementById('btn-banner-clone-edit');
+  if (btnBannerClone) btnBannerClone.addEventListener('click', () => cloneBlueprintIntoWorkspace({ switchToEditor: true }));
   if (dom.btnResetBlueprint) dom.btnResetBlueprint.addEventListener('click', resetToOriginalDemo);
 
   const syncIndicator = document.getElementById('sync-status-indicator');
@@ -1598,10 +1730,7 @@ function initBlueprintControls() {
       try {
         const liveProfile = await fetchLiveMotherShowcase(5000);
         if (liveProfile) {
-          activeProfile = liveProfile;
-          isCustomWorkspace = false;
-          updateBlueprintStatusUi();
-          updatePreview();
+          workspaceStore.dispatch({ type: 'RESET_TO_DEMO', profile: liveProfile });
           if (dom.syncLabel) dom.syncLabel.textContent = 'Mother Live Sync Active';
           const popoverSyncStatus = document.getElementById('popover-sync-status');
           if (popoverSyncStatus) popoverSyncStatus.textContent = 'Active (Live Mirror)';
@@ -1618,21 +1747,13 @@ function initBlueprintControls() {
   if (btnPopoverCloneEdit) {
     btnPopoverCloneEdit.addEventListener('click', () => {
       if (syncPopover) syncPopover.style.display = 'none';
-      cloneBlueprintIntoWorkspace();
+      cloneBlueprintIntoWorkspace({ switchToEditor: true });
     });
   }
 
   window.addEventListener('message', (e) => {
     if (e.data && e.data.type === 'DEMO_ACTION_BLOCKED') {
-      if (dom.btnCloneBlueprint) {
-        dom.btnCloneBlueprint.style.transition = 'transform 0.15s ease, box-shadow 0.15s ease';
-        dom.btnCloneBlueprint.style.transform = 'scale(1.08)';
-        dom.btnCloneBlueprint.style.boxShadow = '0 0 15px rgba(13, 148, 136, 0.6)';
-        setTimeout(() => {
-          dom.btnCloneBlueprint.style.transform = '';
-          dom.btnCloneBlueprint.style.boxShadow = '';
-        }, 1200);
-      }
+      guardDemoExport();
     }
   });
 
@@ -1640,14 +1761,16 @@ function initBlueprintControls() {
 }
 
 function exportCvDocx() {
-  const buf = generateDocxBlob(activeProfile);
+  if (guardDemoExport()) return;
+  const state = workspaceStore.getState();
+  const buf = generateDocxBlob(state.profile);
   const blob = new Blob([buf], {
     type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `${activeCvTemplateId}-${(activeProfile.identity?.shortName || 'CV')}.docx`;
+  a.download = `${state.activeCvTemplateId}-${(state.profile.identity?.shortName || 'CV')}.docx`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
@@ -1655,6 +1778,12 @@ function exportCvDocx() {
 }
 
 function openPopout() {
+  const state = workspaceStore.getState();
+  if (state.isDemoMode) {
+    guardDemoExport();
+    return;
+  }
+
   if (studioMode === 'editor' && editorLivePreview) {
     editorLivePreview.openPopoutWindow();
     return;
@@ -1666,8 +1795,8 @@ function openPopout() {
   }
 
   const markup = studioMode === 'portfolio'
-    ? renderPortfolioHtml(activeProfile, { templateId: activePortfolioTemplateId, theme: activeTheme })
-    : renderCvHtml(activeProfile, { templateId: activeCvTemplateId, showQr });
+    ? renderPortfolioHtml(state.profile, { templateId: state.activePortfolioTemplateId, theme: state.activeTheme, isDemoMode: false })
+    : renderCvHtml(state.profile, { templateId: state.activeCvTemplateId, showQr, showPhoto: showCvPhoto, isDemoMode: false });
 
   const newWin = window.open('', '_blank');
   if (newWin) {
@@ -1734,7 +1863,15 @@ function initEventListeners() {
   });
 
   dom.btnEditorPopout?.addEventListener('click', () => {
+    if (guardDemoExport()) return;
     if (editorLivePreview) editorLivePreview.openPopoutWindow();
+  });
+
+  document.getElementById('btn-editor-mode-portfolio')?.addEventListener('click', () => {
+    workspaceStore.dispatch({ type: 'SET_EDITOR_PREVIEW_MODE', mode: 'portfolio' });
+  });
+  document.getElementById('btn-editor-mode-cv')?.addEventListener('click', () => {
+    workspaceStore.dispatch({ type: 'SET_EDITOR_PREVIEW_MODE', mode: 'cv' });
   });
 
   dom.btnToggleEditorForm?.addEventListener('click', () => {
@@ -1789,16 +1926,9 @@ function initEventListeners() {
 
   // CV Studio tools
   dom.selectCvProfile.addEventListener('change', (e) => {
-    activeCvProfileId = e.target.value;
-    const cvProfiles = getCvProfiles(activeProfile);
-    const prof = cvProfiles.find((p) => p.id === activeCvProfileId);
-    if (prof && prof.templateId) {
-      activeCvTemplateId = prof.templateId;
-      const tpl = getCvTemplateById(activeCvTemplateId);
-      dom.labelActiveTemplate.textContent = tpl.name;
-      renderCatalog();
-    }
-    updatePreview();
+    workspaceStore.dispatch({ type: 'SELECT_CV_PROFILE', cvProfileId: e.target.value });
+    const tpl = getCvTemplateById(workspaceStore.getState().activeCvTemplateId);
+    if (tpl) dom.labelActiveTemplate.textContent = tpl.name;
   });
 
   dom.btnToggleQr.addEventListener('click', () => {
@@ -1823,17 +1953,20 @@ function initEventListeners() {
   });
 
   dom.btnPrintPdf.addEventListener('click', () => {
+    if (guardDemoExport()) return;
     printCv(dom.previewIframe);
   });
 
   dom.btnExportDocx.addEventListener('click', exportCvDocx);
 
   dom.btnSyncToMaster.addEventListener('click', () => {
+    if (guardDemoExport()) return;
     syncCvToMaster(activeProfile, activeCvProfileId);
     alert('Changes synchronized to master portfolio successfully!');
   });
 
   dom.btnPullFromMaster.addEventListener('click', () => {
+    if (guardDemoExport()) return;
     pullMasterToCv(activeProfile, activeCvProfileId);
     updatePreview();
     alert('Latest master portfolio data pulled into CV profile!');
@@ -1993,7 +2126,74 @@ function initEventListeners() {
   }
 }
 
+function bindWorkspaceStore() {
+  workspaceStore.subscribe((state, action) => {
+    activeProfile = state.profile;
+    activePortfolioTemplateId = state.activePortfolioTemplateId;
+    activeCvTemplateId = state.activeCvTemplateId;
+    activeCvProfileId = state.activeCvProfileId;
+    activeTheme = state.activeTheme;
+    isCustomWorkspace = !state.isDemoMode;
+
+    updateBlueprintStatusUi();
+
+    if (['SELECT_PORTFOLIO_TEMPLATE', 'SELECT_CV_TEMPLATE', 'SELECT_CV_PROFILE', 'UPDATE_PROFILE', 'CLONE_DESIGN_TO_BLANK', 'RESET_TO_DEMO', 'INIT_WORKSPACE', 'SET_THEME'].includes(action.type)) {
+      if (studioMode === 'portfolio' || studioMode === 'cv') {
+        renderCatalog();
+        updatePreview();
+      }
+      if (visualEditor) {
+        if (action.type === 'SELECT_PORTFOLIO_TEMPLATE' || action.type === 'SELECT_CV_TEMPLATE' || action.type === 'SELECT_CV_PROFILE') {
+          visualEditor.syncTemplates({
+            portfolioTemplateId: state.activePortfolioTemplateId,
+            cvTemplateId: state.activeCvTemplateId,
+            cvProfileId: state.activeCvProfileId,
+            isDemoMode: state.isDemoMode
+          });
+        } else {
+          visualEditor.setProfile(state.profile, {
+            isDemoMode: state.isDemoMode,
+            activeCvProfileId: state.activeCvProfileId,
+            activePortfolioTemplateId: state.activePortfolioTemplateId,
+            activeCvTemplateId: state.activeCvTemplateId
+          });
+        }
+      }
+      if (editorLivePreview) {
+        const previewMode = state.editorPreviewMode || 'portfolio';
+        const cvProfiles = getCvProfiles(state.profile);
+        const activeCvProf = cvProfiles.find((p) => p.id === state.activeCvProfileId) || cvProfiles[0];
+        editorLivePreview.mode = previewMode;
+        editorLivePreview.templateId = previewMode === 'cv' ? state.activeCvTemplateId : state.activePortfolioTemplateId;
+        editorLivePreview.cvTemplateId = state.activeCvTemplateId;
+        editorLivePreview.includedSections = activeCvProf?.includedSections || null;
+        editorLivePreview.theme = state.activeTheme;
+        editorLivePreview.isDemoMode = state.isDemoMode;
+        editorLivePreview.setProfile(state.profile, { isDemoMode: state.isDemoMode });
+      }
+      if (webVibeStudio) {
+        webVibeStudio.setProfile(state.profile, { isDemoMode: state.isDemoMode });
+      }
+      if (webMatcherPanel) {
+        webMatcherPanel.setProfile(state.profile);
+      }
+      if (webDeployPanel) {
+        webDeployPanel.refreshBundle();
+        if (studioMode === 'deploy') webDeployPanel.render();
+      }
+      if (studioMode === 'letters') {
+        syncSenderDetailsFromProfile();
+      }
+    }
+
+    if (action.type === 'SET_EDITOR_PREVIEW_MODE') {
+      initVisualEditor();
+    }
+  });
+}
+
 async function init() {
+  bindWorkspaceStore();
   renderCategoryTabs();
   renderCatalog();
   updatePreview();
@@ -2004,13 +2204,21 @@ async function init() {
   initPanelResizer();
   initBlueprintControls();
 
+  // Check if user already unlocked a custom private workspace
+  try {
+    const vault = await loadPrivateVault();
+    if (vault && vault.isCustom && vault.profile) {
+      workspaceStore.dispatch({ type: 'INIT_WORKSPACE', profile: vault.profile, isDemoMode: false });
+      if (dom.syncLabel) dom.syncLabel.textContent = 'Custom Private Workspace';
+      return;
+    }
+  } catch {}
+
   try {
     const liveProfile = await fetchLiveMotherShowcase(3000);
     if (liveProfile) {
-      activeProfile = liveProfile;
+      workspaceStore.dispatch({ type: 'INIT_WORKSPACE', profile: liveProfile, isDemoMode: true });
       dom.syncLabel.textContent = 'Mother Live Sync Active';
-      updatePreview();
-      if (studioMode === 'letters') syncSenderDetailsFromProfile();
     }
   } catch {
     dom.syncLabel.textContent = 'Offline Fallback Snapshot';

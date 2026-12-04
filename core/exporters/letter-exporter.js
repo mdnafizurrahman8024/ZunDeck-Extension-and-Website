@@ -298,11 +298,11 @@ export function exportLetterDocx(letterData = {}) {
     showLetterhead = true
   } = letterData;
 
-  const senderName = xmlEscape(sender.name || 'Md. Nafizur Rahman');
-  const senderRole = xmlEscape(sender.role || 'Doctor of Veterinary Medicine (DVM)');
-  const senderInst = xmlEscape(sender.institution || 'University of Rajshahi');
-  const senderEmail = xmlEscape(sender.email || 'mdnafizurrahman8024@gmail.com');
-  const senderLocation = xmlEscape(sender.location || 'Rajshahi, Bangladesh');
+  const senderName = xmlEscape(sender.name || 'Candidate Name');
+  const senderRole = xmlEscape(sender.role || '');
+  const senderInst = xmlEscape(sender.institution || '');
+  const senderEmail = xmlEscape(sender.email || '');
+  const senderLocation = xmlEscape(sender.location || '');
 
   const pXmlNodes = [];
 
@@ -455,10 +455,14 @@ export function exportLetterMarkdown(letterData = {}) {
   const lines = [];
 
   if (showLetterhead) {
-    lines.push(`# ${sender.name || 'Md. Nafizur Rahman'}`);
-    lines.push(`**${sender.role || 'Doctor of Veterinary Medicine (DVM)'}** | ${sender.institution || 'University of Rajshahi'}`);
-    lines.push(`Email: ${sender.email || 'mdnafizurrahman8024@gmail.com'} | Location: ${sender.location || 'Rajshahi, Bangladesh'}`);
-    lines.push(`Portfolio: ${sender.website || 'https://mdnafizurrahman8024.github.io/'}`);
+    lines.push(`# ${sender.name || 'Candidate Name'}`);
+    if (sender.role || sender.institution) {
+      lines.push(`**${sender.role || ''}**${sender.role && sender.institution ? ' | ' : ''}${sender.institution || ''}`);
+    }
+    if (sender.email || sender.location) {
+      lines.push(`${sender.email ? `Email: ${sender.email}` : ''}${sender.email && sender.location ? ' | ' : ''}${sender.location ? `Location: ${sender.location}` : ''}`);
+    }
+    if (sender.website) lines.push(`Portfolio: ${sender.website}`);
     lines.push('---');
     lines.push('');
   }
@@ -504,9 +508,13 @@ export function exportLetterPlainText(letterData = {}) {
   const lines = [];
 
   if (showLetterhead) {
-    lines.push(`${sender.name || 'Md. Nafizur Rahman'}`);
-    lines.push(`${sender.role || 'Doctor of Veterinary Medicine (DVM)'} — ${sender.institution || 'University of Rajshahi'}`);
-    lines.push(`Email: ${sender.email || 'mdnafizurrahman8024@gmail.com'} | ${sender.location || 'Rajshahi, Bangladesh'}`);
+    lines.push(`${sender.name || 'Candidate Name'}`);
+    if (sender.role || sender.institution) {
+      lines.push(`${sender.role || ''}${sender.role && sender.institution ? ' — ' : ''}${sender.institution || ''}`);
+    }
+    if (sender.email || sender.location) {
+      lines.push(`${sender.email ? `Email: ${sender.email}` : ''}${sender.email && sender.location ? ' | ' : ''}${sender.location || ''}`);
+    }
     lines.push('--------------------------------------------------');
   }
 

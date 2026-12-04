@@ -1,8 +1,10 @@
 import { escapeHtml } from '../security/sanitizer.js';
 import {
   processVibeAgentMessage,
+  parseOfflineVibeIntent,
   VIBE_TOOLS
 } from '../ai/vibe-agent.js';
+import { generateEngineeredPrompt } from '../ai/prompt-engineer.js';
 import {
   getAiCredentials,
   saveAiCredentials,
@@ -80,8 +82,13 @@ export function renderVibeStudioHtml(state = {}) {
             <i class="fa-solid fa-code-compare"></i>
           </div>
           <div class="vibe-diff-content">
-            <span class="vibe-diff-title">Latest Applied Vibe Changes</span>
+            <span class="vibe-diff-title">Latest Applied Vibe Changes (Before &rarr; After)</span>
             <p class="vibe-diff-summary">${escapeHtml(latestDiff.summary)}</p>
+            ${Array.isArray(latestDiff.items) && latestDiff.items.length ? `
+              <ul class="vibe-diff-items" style="margin:6px 0 0 0;padding-left:16px;font-size:0.74rem;color:var(--text-muted);">
+                ${latestDiff.items.map((it) => `<li><strong>${escapeHtml(it.field)}:</strong> <span>${escapeHtml(it.before)}</span> &rarr; <strong>${escapeHtml(it.after)}</strong></li>`).join('')}
+              </ul>
+            ` : ''}
           </div>
           <button type="button" class="btn-micro btn-outline" id="btn-undo-latest-vibe" title="Revert this change immediately">
             <i class="fa-solid fa-rotate-left"></i> Undo
@@ -221,7 +228,7 @@ export function renderVibeStudioHtml(state = {}) {
             <form id="form-prompt-eng" class="prompt-eng-form">
               <input type="text" id="input-prompt-eng" class="vibe-text-input" placeholder="Type request in বাংলা, Banglish, or English..." autocomplete="off">
               <button type="submit" class="btn-primary" id="btn-send-eng" title="Generate Pro Prompt">
-                <i class="fa-solid fa-sparkles"></i>
+                <i class="fa-solid fa-terminal"></i>
               </button>
             </form>
           </footer>
@@ -340,6 +347,7 @@ export class VibeStudioController {
     this.container = options.container || null;
     this.activeProfile = options.profile || {};
     this.isExtension = Boolean(options.isExtension);
+    this.isDemoMode = typeof options.isDemoMode === 'boolean' ? options.isDemoMode : !this.activeProfile?.meta?.isCustomWorkspace;
     this.messages = [];
     this.promptEngMessages = [];
     this.latestDiff = null;
@@ -350,8 +358,10 @@ export class VibeStudioController {
     this.isProcessing = false;
     this.isPromptPaneOpen = false;
     this.isKeyVisible = false;
+    this._delegatedEventsBound = false;
 
     this.onProfileUpdated = typeof options.onProfileUpdated === 'function' ? options.onProfileUpdated : () => {};
+    this.onRequestCloneToBlank = typeof options.onRequestCloneToBlank === 'function' ? options.onRequestCloneToBlank : null;
   }
 
   async init() {
@@ -362,8 +372,15 @@ export class VibeStudioController {
     this.render();
   }
 
-  setProfile(profile) {
-    this.activeProfile = profile;
+  setProfile(profile, options = {}) {
+    this.activeProfile = profile || {};
+    if (typeof options.isDemoMode === 'boolean') {
+      this.isDemoMode = options.isDemoMode;
+    } else if (this.activeProfile?.meta?.isCustomWorkspace) {
+      this.isDemoMode = false;
+    } else if (this.activeProfile?.meta?.isDemoMode === true) {
+      this.isDemoMode = true;
+    }
   }
 
   render() {
@@ -458,47 +475,53 @@ export class VibeStudioController {
       });
     });
 
-    // Prompt Engineering Card Actions (Delegated)
-    this.container.addEventListener('click', async (e) => {
-      // Send to Vibe Agent
-      const btnSend = e.target.closest('.btn-eng-send');
-      if (btnSend) {
-        const promptText = btnSend.getAttribute('data-send-text');
-        if (promptText) {
-          await this.handleUserMessage(promptText);
-        }
-        return;
-      }
+    // Prompt Engineering Card Actions (Delegated once on container)
+    if (!this._delegatedEventsBound) {
+      this._delegatedEventsBound = true;
+      this.container.addEventListener('click', async (e) => {
+        const currentInput = this.container.querySelector('#input-vibe-prompt');
 
-      // Edit Before Running
-      const btnEdit = e.target.closest('.btn-eng-edit');
-      if (btnEdit) {
-        const promptText = btnEdit.getAttribute('data-edit-text');
-        if (promptText && input) {
-          input.value = promptText;
-          input.focus();
+        // Send to Vibe Agent (populate & auto-execute)
+        const btnSend = e.target.closest('.btn-eng-send');
+        if (btnSend) {
+          const promptText = btnSend.getAttribute('data-send-text');
+          if (promptText && !this.isProcessing) {
+            if (currentInput) currentInput.value = promptText;
+            await this.handleUserMessage(promptText);
+          }
+          return;
         }
-        return;
-      }
 
-      // Copy Prompt
-      const btnCopy = e.target.closest('.btn-eng-copy');
-      if (btnCopy) {
-        const textToCopy = btnCopy.getAttribute('data-copy-text');
-        if (textToCopy) {
-          try {
-            await navigator.clipboard.writeText(textToCopy);
-            const orig = btnCopy.innerHTML;
-            btnCopy.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';
-            setTimeout(() => {
-              btnCopy.innerHTML = orig;
-            }, 1800);
-          } catch {
-            // fallback
+        // Edit Before Running
+        const btnEdit = e.target.closest('.btn-eng-edit');
+        if (btnEdit) {
+          const promptText = btnEdit.getAttribute('data-edit-text');
+          if (promptText && currentInput) {
+            currentInput.value = promptText;
+            currentInput.focus();
+          }
+          return;
+        }
+
+        // Copy Prompt
+        const btnCopy = e.target.closest('.btn-eng-copy');
+        if (btnCopy) {
+          const textToCopy = btnCopy.getAttribute('data-copy-text');
+          if (textToCopy) {
+            try {
+              await navigator.clipboard.writeText(textToCopy);
+              const orig = btnCopy.innerHTML;
+              btnCopy.innerHTML = '<i class="fa-solid fa-check"></i> Copied!';
+              setTimeout(() => {
+                btnCopy.innerHTML = orig;
+              }, 1800);
+            } catch {
+              // fallback
+            }
           }
         }
-      }
-    });
+      });
+    }
 
     // Open/Close Timeline
     const btnTimeline = this.container.querySelector('#btn-open-timeline');
@@ -610,18 +633,31 @@ export class VibeStudioController {
     this.render();
 
     try {
+      // Check if edit command runs while in Read-Only Demo Mode -> auto-clone to blank editable workspace first
+      const intentPreview = parseOfflineVibeIntent(userText, this.activeProfile);
+      let autoClonedNotice = '';
+      if (this.isDemoMode && intentPreview.mode !== 'conversational' && this.onRequestCloneToBlank) {
+        const cloned = await this.onRequestCloneToBlank();
+        if (cloned) {
+          this.activeProfile = cloned;
+          this.isDemoMode = false;
+          autoClonedNotice = ' (Auto-cloned template design into your unlocked blank workspace before applying edits.)';
+        }
+      }
+
       const result = await processVibeAgentMessage(userText, this.activeProfile);
       this.activeProfile = result.updatedProfile;
       if (result.hasChanges && result.diffSummary) {
         this.latestDiff = {
           summary: result.diffSummary,
+          items: result.diffItems || [],
           checkpointId: result.checkpointId
         };
       }
 
       this.messages.push({
         role: 'agent',
-        text: result.explanation,
+        text: `${result.explanation}${autoClonedNotice}`,
         diffSummary: result.hasChanges ? result.diffSummary : null,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
@@ -652,131 +688,13 @@ export class VibeStudioController {
     });
     this.render();
 
-    const clean = userText.toLowerCase();
-    let structuredPrompt = '';
-
-    // If AI is configured, query the model to synthesize the prompt
-    if (this.isConfigured) {
-      try {
-        const sysPrompt = `You are a precision prompt engineer for ZunDeck Vibe Studio.
-The user wants to customize their portfolio, ATS CV, or SOP.
-Synthesize their natural language request (in English, Bengali, or Banglish) into a structured 5-point Pro Prompt:
-[ROLE]
-...
-[OBJECTIVE]
-...
-[COMMANDS]
-1. ...
-2. ...
-[DESIGN SPECS]
-...
-[SECURITY & PRIVACY]
-- ...
-Output ONLY the structured prompt with zero filler preamble.`;
-
-        structuredPrompt = await callAiText(userText, {
-          systemInstruction: sysPrompt,
-          temperature: 0.3
-        });
-      } catch {
-        structuredPrompt = '';
-      }
-    }
-
-    // Fallback: intelligent heuristic synthesis
-    if (!structuredPrompt) {
-      if (clean.includes('amr') || clean.includes('pathogen') || clean.includes('surveillance') || clean.includes('one health')) {
-        structuredPrompt = generateStructuredPrompt({
-          role: 'Lead Academic Portfolio Architect & One Health Specialist',
-          objective: 'Reconfigure profile into an authoritative AMR surveillance showcase with teal accents and dual-column grid.',
-          commands: [
-            'Switch portfolio template to acad-flagship.',
-            'Set theme to dark with deep teal accent (#0d9488) and slate backdrop.',
-            'Organize cards into a balanced 2-column layout with 5-item initial view.',
-            'Position verified first-author journal papers at the top of the research list.',
-            'Highlight molecular epidemiology, pathogen genomics, and veterinary surveillance.'
-          ],
-          designSpecs: {
-            theme: 'dark',
-            accentColor: '#0d9488',
-            fontFamily: 'Plus Jakarta Sans',
-            gridColumns: 2,
-            effects: 'Perimeter gradient border with radiant 20px teal glow.'
-          },
-          securityRules: 'Zero fabricated citations or synthetic DOIs. Preserve all verified links.'
-        });
-      } else if (clean.includes('ডার্ক') || clean.includes('নীল') || clean.includes('বাংলা') || clean.includes('bangla')) {
-        structuredPrompt = generateStructuredPrompt({
-          role: 'Bengali UI Localization & Frontend Stylist',
-          objective: 'বাংলা কম্যান্ডের মাধ্যমে পোর্টফোলিওর থিম, ব্যাকগ্রাউন্ড ও বাটন কালার নিখুঁতভাবে পরিবর্তন করা।',
-          commands: [
-            'থিম ডার্ক মোডে পরিবর্তন করো।',
-            'বাটন এবং অ্যাকসেন্ট কালার ভাইব্রেন্ট ব্লু (#3b82f6) করো।',
-            'কার্ডগুলোকে ২-কলাম গ্রিডে সাজাও।',
-            'ফন্ট Plus Jakarta Sans এ সেট করো।'
-          ],
-          designSpecs: {
-            theme: 'dark',
-            accentColor: '#3b82f6',
-            fontFamily: 'Plus Jakarta Sans',
-            gridColumns: 2
-          },
-          securityRules: 'কোনো কাল্পনিক তথ্য বা মিথ্যা অর্জন যোগ করবে না।'
-        });
-      } else if (clean.includes('bioinformatics') || clean.includes('ats') || clean.includes('cv') || clean.includes('resume')) {
-        structuredPrompt = generateStructuredPrompt({
-          role: 'Principal Technical Recruiter & ATS Architect',
-          objective: 'Optimize CV profile for Bioinformatics Analyst roles with quantified metrics and high ATS compliance.',
-          commands: [
-            'Create tailored CV profile "Bioinformatics Analyst".',
-            'Prioritize skills: Python, Nextflow, BLAST+, Linux, Pandas, Biopython.',
-            'Restructure experience bullets using the Google XYZ formula.',
-            'Switch CV template to cv-tech-minimalist for clean parsing.'
-          ],
-          designSpecs: {
-            theme: 'dark',
-            fontFamily: 'Inter',
-            gridColumns: 1
-          },
-          securityRules: 'Keep metrics grounded in real project scopes without fabricating numbers.'
-        });
-      } else if (clean.includes('sop') || clean.includes('phd') || clean.includes('letter') || clean.includes('email')) {
-        structuredPrompt = generateStructuredPrompt({
-          role: 'Graduate Admissions Chair & Scholarly Editor',
-          objective: 'Draft a competitive, scholarly document grounded strictly in verified profile facts.',
-          commands: [
-            'Draft targeted SOP / Letter connecting veterinary clinical pathology to molecular genomics.',
-            'Structure into 4 cohesive sections: Motivation, Academic Foundation, Methodological Mastery, Future Trajectory.',
-            'Maintain formal scholarly tone without generic filler phrases.'
-          ],
-          designSpecs: {
-            fontFamily: 'Plus Jakarta Sans'
-          },
-          securityRules: 'Cite ONLY verified publications and genuine experiences from profile.'
-        });
-      } else {
-        structuredPrompt = generateStructuredPrompt({
-          role: 'Lead Portfolio Architect & UI Designer',
-          objective: `Apply requested customization: "${userText}".`,
-          commands: [
-            'Apply requested theme tokens and color accents.',
-            'Adjust card layout and spacing for optimal responsiveness.',
-            'Preserve all authentic credentials and evidence links.'
-          ],
-          designSpecs: {
-            theme: 'dark',
-            accentColor: '#0d9488',
-            fontFamily: 'Plus Jakarta Sans',
-            gridColumns: 2
-          },
-          securityRules: 'Zero fabricated credentials. Preserve all verified profile records.'
-        });
-      }
-    }
+    const structuredPrompt = await generateEngineeredPrompt(userText, this.activeProfile, {
+      isConfigured: this.isConfigured
+    });
 
     this.promptEngMessages.push({
       role: 'agent',
-      text: 'I have engineered a structured 5-point prompt for your request. You can send it directly to the Vibe Agent, copy it, or edit before running:',
+      text: 'Structured ZunDeck prompt engineered and mapped to your active workspace schema. Send directly to Vibe Agent, copy, or edit:',
       structuredPrompt,
       time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     });
