@@ -33,30 +33,6 @@ export function getDemoLockHeadCss() {
       pointer-events: none;
       background: transparent;
     }
-    .demo-readonly-ribbon {
-      position: fixed;
-      top: 10px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 99998;
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 6px 14px;
-      border-radius: 9999px;
-      background: rgba(15, 23, 42, 0.92);
-      color: #f8fafc;
-      font-family: 'Inter', system-ui, sans-serif;
-      font-size: 11.5px;
-      font-weight: 600;
-      border: 1px solid rgba(13, 148, 136, 0.45);
-      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35);
-      pointer-events: none;
-      white-space: nowrap;
-      max-width: calc(100vw - 24px);
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
     .demo-anti-copy-toast {
       position: fixed;
       bottom: 24px;
@@ -105,7 +81,6 @@ export function getDemoLockHeadCss() {
 export function getDemoLockOverlayHtml() {
   return `
     <div class="demo-sandbox-shield" aria-hidden="true"></div>
-    <div class="demo-readonly-ribbon" aria-hidden="true">${DEMO_LOCK_MESSAGE}</div>
   `;
 }
 

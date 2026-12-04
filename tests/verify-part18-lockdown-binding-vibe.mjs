@@ -16,6 +16,8 @@ import { PORTFOLIO_CATALOG } from '../core/templates/portfolio-catalog.js';
 import { CV_CATALOG } from '../core/templates/cv-catalog.js';
 import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
 import { WorkspaceStateStore } from '../core/storage/workspace-state.js';
+import { VisualEditorController } from '../core/ui/visual-editor.js';
+import { LivePreviewController } from '../core/ui/live-preview.js';
 import { clearCheckpoints, undoCheckpoint, getCheckpoints } from '../core/storage/checkpoint-timeline.js';
 import {
   processVibeAgentMessage,
@@ -37,7 +39,7 @@ test('1. Bulletproof Demo Lockdown: Both Portfolio and CV previews enforce anti-
     assert.ok(html.includes('user-select: none !important'), `${label} enforces user-select: none`);
     assert.ok(html.includes('@media print'), `${label} includes print protection CSS`);
     assert.ok(html.includes('demo-sandbox-shield'), `${label} includes sandbox overlay shield`);
-    assert.ok(html.includes('demo-readonly-ribbon'), `${label} includes read-only demo ribbon`);
+    assert.ok(!html.includes('demo-readonly-ribbon'), `${label} omits floating demo ribbon so header navbar stays unobstructed`);
     assert.ok(html.includes("'copy', 'cut', 'contextmenu', 'dragstart', 'selectstart', 'beforeprint'"), `${label} blocks copy/cut/contextmenu/dragstart/selectstart/beforeprint`);
     assert.ok(html.includes("['c', 's', 'u', 'p', 'a', 'x']"), `${label} blocks Ctrl/Cmd+C/S/U/P/A/X shortcuts`);
     assert.ok(html.includes("['i', 'j', 'c']") && html.includes("F12"), `${label} blocks Shift+I / DevTools shortcuts`);
@@ -213,4 +215,94 @@ test('6. Dev Server Serves Updated Assets & Index Cleanly Over HTTP', async () =
   } finally {
     devProc.kill();
   }
+});
+
+test('7. Real-Time Visual Editor -> Live Preview Binding (Input + Chrome Autofill Change Across Portfolio & CV)', () => {
+  const store = new WorkspaceStateStore({ profile: fallbackData, isDemoMode: true });
+  store.dispatch({ type: 'CLONE_DESIGN_TO_BLANK', persist: false });
+  store.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId: 'exec-director' });
+
+  const makeInputEl = (initial = '') => {
+    const handlers = {};
+    return {
+      value: initial,
+      tagName: 'INPUT',
+      addEventListener(evt, fn) {
+        handlers[evt] = handlers[evt] || [];
+        handlers[evt].push(fn);
+      },
+      trigger(evt, val) {
+        if (val !== undefined) this.value = val;
+        (handlers[evt] || []).forEach((fn) => fn({ target: this, currentTarget: this }));
+      },
+      closest() { return null; },
+      querySelector() { return null; },
+      querySelectorAll() { return []; }
+    };
+  };
+
+  const fullNameEl = makeInputEl('');
+  const shortNameEl = makeInputEl('');
+  const roleBadgeEl = makeInputEl('');
+  const container = {
+    innerHTML: '',
+    querySelector(sel) {
+      if (sel === '#ve-fullname') return fullNameEl;
+      if (sel === '#ve-shortname') return shortNameEl;
+      if (sel === '#ve-rolebadge') return roleBadgeEl;
+      return null;
+    },
+    querySelectorAll() { return []; }
+  };
+
+  const fakeIframe = { srcdoc: '' };
+  const preview = new LivePreviewController({
+    iframe: fakeIframe,
+    mode: 'cv',
+    templateId: store.getState().activeCvTemplateId,
+    cvTemplateId: store.getState().activeCvTemplateId,
+    isDemoMode: false,
+    profile: store.getState().profile,
+    debounceMs: 5
+  });
+
+  const editor = new VisualEditorController({
+    profile: store.getState().profile,
+    isDemoMode: false,
+    activePortfolioTemplateId: store.getState().activePortfolioTemplateId,
+    activeCvTemplateId: store.getState().activeCvTemplateId,
+    container,
+    onChange: (updatedProfile) => {
+      store.dispatch({ type: 'UPDATE_PROFILE', profile: updatedProfile, isDemoMode: false });
+    }
+  });
+
+  store.subscribe((state, action) => {
+    if (['SELECT_PORTFOLIO_TEMPLATE', 'SELECT_CV_TEMPLATE', 'SET_THEME'].includes(action.type)) {
+      editor.syncTemplates({
+        portfolioTemplateId: state.activePortfolioTemplateId,
+        cvTemplateId: state.activeCvTemplateId,
+        cvProfileId: state.activeCvProfileId,
+        isDemoMode: state.isDemoMode,
+        profile: state.profile
+      });
+    }
+    preview.mode = state.editorPreviewMode || 'cv';
+    preview.profile = state.profile;
+    preview.isDemoMode = state.isDemoMode;
+    preview.updateNow();
+  });
+
+  editor.render();
+
+  // Simulate template switch AFTER editor mount, verifying profile reference stays synced
+  store.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId: 'cv-tech-minimalist' });
+
+  // Simulate browser autofill dispatching 'change' without 'input' on Full Name
+  fullNameEl.trigger('change', 'Md. Nafizur Rahman');
+  assert.ok(fakeIframe.srcdoc.includes('Md. Nafizur Rahman'), 'CV live preview updates immediately on autofill change event');
+
+  // Simulate direct typing in Role Badge
+  roleBadgeEl.trigger('input', 'Research Fellow');
+  assert.ok(fakeIframe.srcdoc.includes('Research Fellow'), 'CV live preview updates immediately on input event');
 });

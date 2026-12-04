@@ -122,6 +122,10 @@ export class LivePreviewController {
   }
 
   updateNow() {
+    if (this.renderDebounceTimer) {
+      clearTimeout(this.renderDebounceTimer);
+      this.renderDebounceTimer = null;
+    }
     const html = this.generateHtml();
 
     if (this.iframe) {

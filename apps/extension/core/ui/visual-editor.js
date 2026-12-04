@@ -2,7 +2,7 @@ import { PORTFOLIO_CATALOG, getTemplateById } from '../templates/portfolio-catal
 import { CV_CATALOG, getCvTemplateById } from '../templates/cv-catalog.js';
 import { escapeHtml } from '../security/index.js';
 import { createAutoSaveController } from '../storage/auto-save-engine.js';
-import { saveWorkspace } from '../storage/vault-storage.js';
+import { savePrivateVault, saveWorkspace } from '../storage/vault-storage.js';
 import { BADGE_PRESETS, renderBadgePill } from './badge-picker.js';
 import { renderLinksEditorHtml } from './links-manager.js';
 import { renderLocationContactEditorHtml, updateProfileLocation, updateProfileContactConfig } from './location-contact-editor.js';
@@ -61,12 +61,17 @@ export class VisualEditorController {
     this._dndDestroyers = [];
 
     this.autoSave = createAutoSaveController({
-      debounceMs: 1200,
-      saveFn: async (profileToSave) => {
+      delay: 800,
+      onSave: async (profileToSave) => {
         saveWorkspace({ activeProfile: profileToSave });
+        savePrivateVault({
+          profile: profileToSave,
+          isCustom: Boolean(profileToSave?.meta?.isCustomWorkspace && profileToSave?.meta?.isDemoMode !== true)
+        });
       },
-      onStatusChange: (status) => {
-        this.onStatusChange(status);
+      onStatusChange: (statusObj) => {
+        const normalized = typeof statusObj === 'string' ? statusObj : (statusObj?.status || 'saved');
+        this.onStatusChange(normalized);
       }
     });
   }
@@ -97,7 +102,10 @@ export class VisualEditorController {
     this.render();
   }
 
-  syncTemplates({ portfolioTemplateId, cvTemplateId, cvProfileId, isDemoMode } = {}) {
+  syncTemplates({ portfolioTemplateId, cvTemplateId, cvProfileId, isDemoMode, profile } = {}) {
+    if (profile && typeof profile === 'object') {
+      this.profile = profile;
+    }
     let changed = false;
     if (portfolioTemplateId && portfolioTemplateId !== this.activePortfolioTemplateId) {
       this.activePortfolioTemplateId = portfolioTemplateId;
@@ -127,13 +135,13 @@ export class VisualEditorController {
   notifyChange() {
     this.profile.meta = this.profile.meta || {};
     this.profile.meta.lastModified = new Date().toISOString();
-    this.autoSave.queueChange(this.profile);
     this._isInternalUpdate = true;
     try {
       this.onChange(this.profile);
     } finally {
       this._isInternalUpdate = false;
     }
+    this.autoSave?.markDirty(() => this.profile);
   }
 
   _guardDemoEdit() {
@@ -951,8 +959,7 @@ export class VisualEditorController {
   _bindCollectionEditors(collectionKey, listContainerSelector) {
     // Inline inputs + badge picker inside item cards
     this.container.querySelectorAll(`[data-edit-collection="${collectionKey}"]`).forEach((el) => {
-      const evtName = el.tagName === 'SELECT' ? 'change' : 'input';
-      el.addEventListener(evtName, (e) => {
+      const handleCollectionEdit = (e) => {
         if (this._guardDemoEdit()) return;
         const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
         const field = e.currentTarget.getAttribute('data-field');
@@ -966,7 +973,9 @@ export class VisualEditorController {
           if (titleEl) titleEl.textContent = e.currentTarget.value || 'Untitled';
         }
         this.notifyChange();
-      });
+      };
+      el.addEventListener('input', handleCollectionEdit);
+      el.addEventListener('change', handleCollectionEdit);
     });
 
     // Move Up / Move Down & Drag-and-Drop
@@ -1004,29 +1013,46 @@ export class VisualEditorController {
     const bindInput = (id, setter) => {
       const el = this.container.querySelector(id);
       if (!el) return;
+      let lastVal = el.value;
+      const syncValue = (val) => {
+        if (this._guardDemoEdit()) return;
+        lastVal = val;
+        setter(val);
+        this.notifyChange();
+      };
       el.addEventListener('focus', () => {
         this._guardDemoEdit();
       });
       el.addEventListener('input', (e) => {
-        if (this._guardDemoEdit()) return;
-        setter(e.target.value);
-        this.notifyChange();
+        syncValue(e.target.value);
+      });
+      el.addEventListener('change', (e) => {
+        syncValue(e.target.value);
+      });
+      el.addEventListener('blur', (e) => {
+        if (!this.isDemoMode && e.target.value !== lastVal) {
+          syncValue(e.target.value);
+        }
       });
     };
 
+    const setIdentity = (field, val) => {
+      this.profile.identity = this.profile.identity || {};
+      this.profile.identity[field] = val;
+    };
+
     if (this.activeTab === 'identity') {
-      const id = this.profile.identity = this.profile.identity || {};
-      bindInput('#ve-fullname', (v) => { id.fullName = v; });
-      bindInput('#ve-shortname', (v) => { id.shortName = v; });
-      bindInput('#ve-rolebadge', (v) => { id.roleBadge = v; });
-      bindInput('#ve-availability', (v) => { id.availabilityStatus = v; });
-      bindInput('#ve-tagline', (v) => { id.tagline = v; });
-      bindInput('#ve-quote', (v) => { id.quote = v; });
+      bindInput('#ve-fullname', (v) => setIdentity('fullName', v));
+      bindInput('#ve-shortname', (v) => setIdentity('shortName', v));
+      bindInput('#ve-rolebadge', (v) => setIdentity('roleBadge', v));
+      bindInput('#ve-availability', (v) => setIdentity('availabilityStatus', v));
+      bindInput('#ve-tagline', (v) => setIdentity('tagline', v));
+      bindInput('#ve-quote', (v) => setIdentity('quote', v));
       bindInput('#ve-bio', (v) => {
-        id.bioParagraphs = v.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+        setIdentity('bioParagraphs', v.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean));
       });
-      bindInput('#ve-avatar', (v) => { id.avatar = v; });
-      bindInput('#ve-banner', (v) => { id.banner = v; });
+      bindInput('#ve-avatar', (v) => setIdentity('avatar', v));
+      bindInput('#ve-banner', (v) => setIdentity('banner', v));
     }
 
     if (this.activeTab === 'links') {

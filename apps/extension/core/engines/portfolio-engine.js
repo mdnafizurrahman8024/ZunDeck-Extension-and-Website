@@ -867,8 +867,9 @@ export function renderPortfolioHtml(profile, options = {}) {
       gap: 0.75rem;
       color: var(--text-primary);
       text-decoration: none;
-      flex-shrink: 0;
-      min-width: max-content;
+      flex-shrink: 1;
+      min-width: 0;
+      max-width: 260px;
     }
 
     .nav-brand-avatar {
@@ -890,34 +891,38 @@ export function renderPortfolioHtml(profile, options = {}) {
       display: flex;
       flex-direction: column;
       justify-content: center;
-      flex-shrink: 0;
-      min-width: max-content;
+      min-width: 0;
+      overflow: hidden;
     }
 
     .nav-brand-name {
       font-weight: 700;
-      font-size: 14.5px;
+      font-size: 14px;
       line-height: 1.25;
       margin: 0;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
       color: var(--text-primary);
     }
 
     .nav-brand-sub, .nav-brand-role {
-      font-size: 11px;
+      font-size: 10.5px;
       color: var(--primary);
       font-weight: 600;
       letter-spacing: 0.02em;
       line-height: 1.25;
       margin: 0;
       white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
 
     .nav-menu, .nav-links-menu {
       display: flex;
       align-items: center;
       list-style: none;
-      gap: 10px;
+      gap: 4px;
       flex-wrap: nowrap;
       margin: 0;
       padding: 0;
@@ -925,14 +930,14 @@ export function renderPortfolioHtml(profile, options = {}) {
 
     .nav-pill {
       color: var(--text-secondary);
-      font-size: 12.5px;
+      font-size: 12px;
       font-weight: 500;
-      padding: 0.35rem 0.6rem;
+      padding: 0.32rem 0.52rem;
       border-radius: 999px;
       transition: all 0.2s ease;
       display: inline-flex;
       align-items: center;
-      gap: 0.35rem;
+      gap: 0.3rem;
       white-space: nowrap;
       text-decoration: none;
     }
@@ -1186,20 +1191,25 @@ export function renderPortfolioHtml(profile, options = {}) {
     .nav-text-compact { display: none !important; }
     .nav-text-full { display: inline !important; }
 
+    @media (max-width: 1480px) {
+      .nav-text-full { display: none !important; }
+      .nav-text-compact { display: inline !important; }
+      .nav-menu, .nav-links-menu { gap: 3px !important; }
+      .nav-pill { font-size: 11.5px !important; padding: 4px 7px !important; }
+    }
+
     @media (min-width: 769px) and (max-width: 1279px) {
       .navbar { height: 56px !important; }
       .nav-inner, .nav-container { padding: 0 10px !important; gap: 0.4rem !important; }
-      .nav-brand { gap: 0.45rem !important; }
+      .nav-brand { gap: 0.45rem !important; max-width: 210px !important; }
       .nav-brand-avatar { width: 30px !important; height: 30px !important; }
       .nav-brand-name { font-size: 13px !important; }
       .nav-brand-sub, .nav-brand-role { display: none !important; }
-      .nav-menu, .nav-links-menu { gap: 3px !important; }
+      .nav-menu, .nav-links-menu { gap: 2px !important; }
       .nav-pill { font-size: 11px !important; padding: 4px 6px !important; }
-      .nav-text-full { display: none !important; }
-      .nav-text-compact { display: inline !important; }
     }
 
-    @media (max-width: 900px) {
+    @media (max-width: 1020px) {
       .nav-menu, .nav-links-menu { display: none !important; }
       .header-nav-toggle-btn, .mobile-menu-btn, .mobile-toggle-btn { display: inline-flex !important; }
     }

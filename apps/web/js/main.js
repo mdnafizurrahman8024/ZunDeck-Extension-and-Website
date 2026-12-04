@@ -653,8 +653,9 @@ function initVisualEditor() {
         workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updatedProfile, isDemoMode: false });
       },
       onStatusChange: (status) => {
+        const isPending = status === 'saving' || status === 'dirty';
         if (dom.editorAutoSaveStatus) {
-          if (status === 'saving') {
+          if (isPending) {
             dom.editorAutoSaveStatus.className = 'auto-save-status-badge saving';
             dom.editorAutoSaveStatus.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Saving...';
           } else {
@@ -663,7 +664,7 @@ function initVisualEditor() {
           }
         }
         if (dom.syncLabel) {
-          dom.syncLabel.textContent = status === 'saving' ? 'Auto-Saving...' : 'Auto-Saved locally';
+          dom.syncLabel.textContent = isPending ? 'Auto-Saving...' : 'Auto-Saved locally';
         }
       }
     });
@@ -2143,12 +2144,13 @@ function bindWorkspaceStore() {
         updatePreview();
       }
       if (visualEditor) {
-        if (action.type === 'SELECT_PORTFOLIO_TEMPLATE' || action.type === 'SELECT_CV_TEMPLATE' || action.type === 'SELECT_CV_PROFILE') {
+        if (['SELECT_PORTFOLIO_TEMPLATE', 'SELECT_CV_TEMPLATE', 'SELECT_CV_PROFILE', 'SET_THEME'].includes(action.type)) {
           visualEditor.syncTemplates({
             portfolioTemplateId: state.activePortfolioTemplateId,
             cvTemplateId: state.activeCvTemplateId,
             cvProfileId: state.activeCvProfileId,
-            isDemoMode: state.isDemoMode
+            isDemoMode: state.isDemoMode,
+            profile: state.profile
           });
         } else {
           visualEditor.setProfile(state.profile, {
@@ -2170,6 +2172,9 @@ function bindWorkspaceStore() {
         editorLivePreview.theme = state.activeTheme;
         editorLivePreview.isDemoMode = state.isDemoMode;
         editorLivePreview.setProfile(state.profile, { isDemoMode: state.isDemoMode });
+        if (action.type === 'UPDATE_PROFILE' && studioMode === 'editor') {
+          editorLivePreview.updateNow();
+        }
       }
       if (webVibeStudio) {
         webVibeStudio.setProfile(state.profile, { isDemoMode: state.isDemoMode });
@@ -2187,7 +2192,27 @@ function bindWorkspaceStore() {
     }
 
     if (action.type === 'SET_EDITOR_PREVIEW_MODE') {
-      initVisualEditor();
+      if (!visualEditor || !editorLivePreview) {
+        initVisualEditor();
+      } else {
+        const previewMode = state.editorPreviewMode || 'portfolio';
+        const cvProfiles = getCvProfiles(state.profile);
+        const activeCvProf = cvProfiles.find((p) => p.id === state.activeCvProfileId) || cvProfiles[0];
+        const btnEdPort = document.getElementById('btn-editor-mode-portfolio');
+        const btnEdCv = document.getElementById('btn-editor-mode-cv');
+        if (btnEdPort && btnEdCv) {
+          btnEdPort.className = previewMode === 'portfolio' ? 'btn-sm btn-primary active' : 'btn-sm btn-outline';
+          btnEdCv.className = previewMode === 'cv' ? 'btn-sm btn-primary active' : 'btn-sm btn-outline';
+        }
+        editorLivePreview.mode = previewMode;
+        editorLivePreview.templateId = previewMode === 'cv' ? state.activeCvTemplateId : state.activePortfolioTemplateId;
+        editorLivePreview.cvTemplateId = state.activeCvTemplateId;
+        editorLivePreview.includedSections = activeCvProf?.includedSections || null;
+        editorLivePreview.theme = state.activeTheme;
+        editorLivePreview.isDemoMode = state.isDemoMode;
+        editorLivePreview.profile = state.profile;
+        editorLivePreview.updateNow();
+      }
     }
   });
 }

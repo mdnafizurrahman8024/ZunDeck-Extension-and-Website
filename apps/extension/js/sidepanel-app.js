@@ -340,7 +340,8 @@ function renderTemplatesList() {
         spVisualEditor.syncTemplates({
           portfolioTemplateId: next.activePortfolioTemplateId,
           cvTemplateId: next.activeCvTemplateId,
-          isDemoMode: next.isDemoMode
+          isDemoMode: next.isDemoMode,
+          profile: next.profile
         });
       }
       if (spLivePreview) {

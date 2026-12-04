@@ -395,8 +395,8 @@ export function renderCvHtml(profile, options = {}) {
         </div>
       ` : ''}
 
-      <h1 class="cv-name-title">${escapeHtml(identity.fullName || 'Your Full Name')}</h1>
-      <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || '')}</div>
+      <h1 class="cv-name-title">${escapeHtml(identity.fullName || identity.shortName || 'Your Full Name')}</h1>
+      <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || identity.tagline || '')}</div>
 
       <div class="cv-contact-row">
         ${identity.email ? `<span>Email: <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a></span>` : ''}
