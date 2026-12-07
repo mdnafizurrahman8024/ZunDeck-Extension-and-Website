@@ -412,3 +412,47 @@ test('9. Edit Mode Preserves All Template Sections, Gradient Halo Toggles, Undo/
   editor.onBack?.();
   assert.strictEqual(backClicked, true, 'Back button callback triggers cleanly');
 });
+
+test('10. Vibe Coding Executes Real Glow/Negation/Content Edits & Opens Side-by-Side Live Preview', async () => {
+  await clearCheckpoints();
+  let profile = cloneDesignWithBlankData(fallbackData);
+
+  // 1. Vibrant 20px teal glow + perimeter border produces concrete scoped CSS + visible glow change
+  const glowRes = await processVibeAgentMessage(
+    'Enable perimeter gradient border and radiant 20px teal glow',
+    profile,
+    { forceOffline: true }
+  );
+  assert.strictEqual(glowRes.success, true);
+  assert.strictEqual(glowRes.hasChanges, true);
+  assert.ok(glowRes.updatedProfile.displayConfig.customCss.includes('blur(20px)'), 'Injects 20px blur glow CSS');
+  assert.ok(glowRes.diffItems.some((d) => d.field === 'Live Visual CSS'), 'Records Live Visual CSS before/after diff');
+  const renderedGlow = renderPortfolioHtml(glowRes.updatedProfile, { isDemoMode: false });
+  assert.ok(renderedGlow.includes('blur(20px)'), 'Rendered HTML includes live 20px glow rule');
+
+  // 2. Negation properly disables gradient border & glow
+  const disableRes = await processVibeAgentMessage(
+    'Disable perimeter gradient border and turn off glow',
+    glowRes.updatedProfile,
+    { forceOffline: true }
+  );
+  assert.strictEqual(disableRes.updatedProfile.displayConfig.gradientBorders, 'off');
+  assert.strictEqual(disableRes.updatedProfile.displayConfig.effects.glow, 'off');
+  assert.strictEqual(disableRes.updatedProfile.displayConfig.effects.heroBorder, false);
+  assert.strictEqual(disableRes.updatedProfile.displayConfig.effects.closingBorder, false);
+
+  // 3. Location pinpoint + project creation focus exact sections
+  const locRes = await processVibeAgentMessage('Pin location to Rajshahi', disableRes.updatedProfile, { forceOffline: true });
+  assert.strictEqual(locRes.updatedProfile.identity.location.city, 'Rajshahi');
+  assert.strictEqual(locRes.focusSection, 'contact');
+
+  const projRes = await processVibeAgentMessage('Add project PoultryMedix AI', locRes.updatedProfile, { forceOffline: true });
+  assert.ok(projRes.updatedProfile.projects.some((p) => p.title.includes('PoultryMedix AI')));
+  assert.strictEqual(projRes.focusSection, 'projects');
+
+  // 4. Web workspace includes split-screen Vibe Live Preview DOM elements
+  const webHtml = fs.readFileSync(path.resolve('apps/web/index.html'), 'utf8');
+  assert.ok(webHtml.includes('id="vibe-preview-stage"'), 'Web HTML has Vibe side preview stage');
+  assert.ok(webHtml.includes('id="vibe-preview-iframe"'), 'Web HTML has Vibe live preview iframe');
+  assert.ok(webHtml.includes('id="vibe-live-activity-pill"'), 'Web HTML has Vibe live activity badge');
+});

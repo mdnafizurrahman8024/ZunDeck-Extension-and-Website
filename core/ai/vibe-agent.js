@@ -8,6 +8,7 @@ import {
 import { callAiText, parseJsonFromAiResponse, isAiConfigured } from './byok-client.js';
 import { PORTFOLIO_CATALOG } from '../templates/portfolio-catalog.js';
 import { CV_CATALOG } from '../templates/cv-catalog.js';
+import { OFFLINE_LOCATION_CATALOG } from '../ui/location-contact-editor.js';
 
 export const VIBE_TOOLS = [
   {
@@ -349,6 +350,8 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
     pushSanitized('research', args.addResearch, 'res');
     pushSanitized('projects', args.addProjects, 'proj');
     pushSanitized('certifications', args.addCertifications, 'cert');
+    pushSanitized('updates', args.addUpdates, 'upd');
+    pushSanitized('metrics', args.addMetrics, 'met');
 
     if (Array.isArray(args.removePublicationIds) && args.removePublicationIds.length) {
       const rmSet = new Set(args.removePublicationIds);
@@ -453,7 +456,23 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
     if (args.perimeterGradient) {
       const pg = sanitizeValue(args.perimeterGradient);
       cfg.perimeterGradient = pg;
-      cfg.gradientBorders = pg === 'active' ? 'both' : pg;
+      if (pg === 'off' || pg === 'none') {
+        cfg.gradientBorders = 'off';
+        cfg.effects.heroBorder = false;
+        cfg.effects.closingBorder = false;
+      } else if (pg === 'hero') {
+        cfg.gradientBorders = 'hero';
+        cfg.effects.heroBorder = true;
+        cfg.effects.closingBorder = false;
+      } else if (pg === 'closing') {
+        cfg.gradientBorders = 'closing';
+        cfg.effects.heroBorder = false;
+        cfg.effects.closingBorder = true;
+      } else {
+        cfg.gradientBorders = 'both';
+        cfg.effects.heroBorder = true;
+        cfg.effects.closingBorder = true;
+      }
     }
     if (args.tickerSpeed) {
       const ts = sanitizeValue(args.tickerSpeed);
@@ -480,7 +499,9 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
     }
     if (typeof args.showFloatingCvPill === 'boolean') cfg.showFloatingCvPill = args.showFloatingCvPill;
     if (args.scopedCss) {
-      cfg.customCss = sanitizeCss(String(args.scopedCss));
+      const cleanScoped = sanitizeCss(String(args.scopedCss));
+      const baseCss = (cfg.customCss || '').replace(/\/\*vibe-scoped-start\*\/[\s\S]*?\/\*vibe-scoped-end\*\//g, '').trim();
+      cfg.customCss = baseCss ? `${baseCss}\n/*vibe-scoped-start*/\n${cleanScoped}\n/*vibe-scoped-end*/` : `/*vibe-scoped-start*/\n${cleanScoped}\n/*vibe-scoped-end*/`;
     }
 
     return cloned;
@@ -560,6 +581,26 @@ export function calculateBeforeAfterDiff(prevProfile = {}, newProfile = {}) {
   addItem('Font Family', pCfg.themeTokens?.fontFamily || pCfg.fontFamily || 'Plus Jakarta Sans', nCfg.themeTokens?.fontFamily || nCfg.fontFamily || 'Plus Jakarta Sans');
   addItem('Gradient Borders', pCfg.gradientBorders || 'both', nCfg.gradientBorders || 'both');
   addItem('Glow Effect', pCfg.effects?.glow || 'vibrant', nCfg.effects?.glow || 'vibrant');
+  addItem('Hero Banner Glow', pCfg.effects?.heroBorder !== false ? 'On' : 'Off', nCfg.effects?.heroBorder !== false ? 'On' : 'Off');
+  addItem('Closing Card Glow', pCfg.effects?.closingBorder !== false ? 'On' : 'Off', nCfg.effects?.closingBorder !== false ? 'On' : 'Off');
+  addItem('Floating CV Pill', pCfg.showFloatingCvPill !== false ? 'Visible' : 'Hidden', nCfg.showFloatingCvPill !== false ? 'Visible' : 'Hidden');
+  addItem('Updates Ticker', pCfg.motion?.ticker || '22s', nCfg.motion?.ticker || '22s');
+  addItem('Location City', prevProfile.identity?.location?.city || '(unset)', newProfile.identity?.location?.city || '(unset)');
+  if ((pCfg.customCss || '') !== (nCfg.customCss || '')) {
+    items.push({ field: 'Live Visual CSS', before: pCfg.customCss ? 'Previous style' : 'Default', after: 'Updated custom styling' });
+  }
+  const countCheck = [
+    ['Updates', prevProfile.updates, newProfile.updates],
+    ['Projects', prevProfile.projects, newProfile.projects],
+    ['Education', prevProfile.education, newProfile.education],
+    ['Publications', prevProfile.publications, newProfile.publications],
+    ['KPI Metrics', prevProfile.metrics, newProfile.metrics]
+  ];
+  for (const [label, arrA, arrB] of countCheck) {
+    const aLen = Array.isArray(arrA) ? arrA.length : 0;
+    const bLen = Array.isArray(arrB) ? arrB.length : 0;
+    if (aLen !== bLen) items.push({ field: label, before: `${aLen} item(s)`, after: `${bLen} item(s)` });
+  }
 
   const pCustomCount = Array.isArray(prevProfile.customSections) ? prevProfile.customSections.length : 0;
   const nCustomCount = Array.isArray(newProfile.customSections) ? newProfile.customSections.length : 0;
@@ -692,6 +733,69 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
     }
   }
 
+  const emailMatch = userPrompt.match(/(?:email|mail)\s*(?:to|as|=|:)\s*([A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,})/i);
+  if (emailMatch && emailMatch[1]) {
+    patchArgs.identity = patchArgs.identity || {};
+    patchArgs.identity.email = emailMatch[1].trim();
+    explanationParts.push(`Updated email to ${patchArgs.identity.email}`);
+  }
+
+  const instMatch = userPrompt.match(/(?:institution|university)\s*(?:to|as|=|:)\s*["']?([^"'\n,;]+)["']?/i);
+  if (instMatch && instMatch[1]) {
+    patchArgs.identity = patchArgs.identity || {};
+    patchArgs.identity.institution = instMatch[1].trim();
+    explanationParts.push(`Updated institution to "${patchArgs.identity.institution}"`);
+  }
+
+  const quoteMatch = userPrompt.match(/(?:quote|motto)\s*(?:to|as|=|:)\s*["']?([^"'\n;]+)["']?/i);
+  if (quoteMatch && quoteMatch[1]) {
+    patchArgs.identity = patchArgs.identity || {};
+    patchArgs.identity.quote = quoteMatch[1].trim();
+    explanationParts.push(`Updated motto quote`);
+  }
+
+  const locMatch = userPrompt.match(/(?:pin\s+)?(?:location|city|pin)\s*(?:to|at|in|as|=|:)?\s*["']?([A-Za-z\s,]{3,40})["']?/i);
+  if (locMatch && locMatch[1]) {
+    const qLoc = locMatch[1].replace(/^(?:location|city|to|at|in)\s+/i, '').trim().toLowerCase();
+    const matchedLoc = qLoc.length >= 3 ? OFFLINE_LOCATION_CATALOG.find((p) =>
+      p.city.toLowerCase().includes(qLoc) || qLoc.includes(p.city.toLowerCase()) || p.name.toLowerCase().includes(qLoc)
+    ) : null;
+    if (matchedLoc) {
+      patchArgs.mapCoordinates = {
+        latitude: matchedLoc.lat,
+        longitude: matchedLoc.lng,
+        locationName: matchedLoc.rawAddress
+      };
+      patchArgs.identity = patchArgs.identity || {};
+      patchArgs.identity.location = {
+        city: matchedLoc.city,
+        country: matchedLoc.country,
+        lat: matchedLoc.lat,
+        lng: matchedLoc.lng,
+        rawAddress: matchedLoc.rawAddress
+      };
+      explanationParts.push(`Pinned map location to ${matchedLoc.city}, ${matchedLoc.country}`);
+    }
+  }
+
+  const addProjMatch = userPrompt.match(/(?:add|create)\s+(?:a\s+)?project\s*(?:called|named|titled|:)?\s*["']?([^"'\n,;]+)["']?/i);
+  if (addProjMatch && addProjMatch[1]) {
+    patchArgs.addProjects = [{ title: addProjMatch[1].trim(), category: 'Platform', badge: 'Featured', description: 'Added via Vibe Coding Agent.' }];
+    explanationParts.push(`Added project "${addProjMatch[1].trim()}"`);
+  }
+
+  const addUpdMatch = userPrompt.match(/(?:add|create)\s+(?:an?\s+)?update\s*(?:about|titled|:)?\s*["']?([^"'\n,;]+)["']?/i);
+  if (addUpdMatch && addUpdMatch[1]) {
+    patchArgs.addUpdates = [{ title: addUpdMatch[1].trim(), date: String(new Date().getFullYear()), badge: 'Milestone', description: 'Live update added via Vibe Agent.' }];
+    explanationParts.push(`Added update "${addUpdMatch[1].trim()}"`);
+  }
+
+  const addEduMatch = userPrompt.match(/(?:add|create)\s+(?:a\s+)?(?:degree|education)\s*(?:in|at|titled|:)?\s*["']?([^"'\n,;]+)["']?/i);
+  if (addEduMatch && addEduMatch[1]) {
+    patchArgs.addEducation = [{ degree: addEduMatch[1].trim(), institution: 'University', period: `${new Date().getFullYear()} – Present`, badge: 'Academic' }];
+    explanationParts.push(`Added education "${addEduMatch[1].trim()}"`);
+  }
+
   if (Object.keys(patchArgs).length > 0) {
     actions.push({ tool: 'patch_profile_data', arguments: patchArgs });
   }
@@ -759,6 +863,21 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
   } else if (prompt.includes('blue') || prompt.includes('নীল')) {
     themeArgs.accentColor = '#3b82f6';
     explanationParts.push('Vibrant Blue accent (#3b82f6)');
+  } else if (prompt.includes('purple') || prompt.includes('violet') || prompt.includes('বেগুনি')) {
+    themeArgs.accentColor = '#8b5cf6';
+    explanationParts.push('Violet Purple accent (#8b5cf6)');
+  } else if (prompt.includes('pink') || prompt.includes('rose') || prompt.includes('গোলাপি')) {
+    themeArgs.accentColor = '#ec4899';
+    explanationParts.push('Rose Pink accent (#ec4899)');
+  } else if (prompt.includes('gold') || prompt.includes('সোনালি')) {
+    themeArgs.accentColor = '#eab308';
+    explanationParts.push('Gold accent (#eab308)');
+  } else if (prompt.includes('red') || prompt.includes('crimson') || prompt.includes('লাল')) {
+    themeArgs.accentColor = '#ef4444';
+    explanationParts.push('Crimson accent (#ef4444)');
+  } else if (prompt.includes('sky') || prompt.includes('আকাশি')) {
+    themeArgs.accentColor = '#0ea5e9';
+    explanationParts.push('Sky Blue accent (#0ea5e9)');
   } else if (prompt.includes('cyan')) {
     themeArgs.accentColor = '#06b6d4';
     explanationParts.push('Cyan accent (#06b6d4)');
@@ -806,28 +925,65 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
     explanationParts.push('Space Grotesk typography');
   }
 
-  if (prompt.includes('radiant glow') || prompt.includes('glow') || prompt.includes('lighting')) {
+  const disableGlowOrBorder = /\b(off|disable|remove|stop|hide|no)\b|বন্ধ|বাদ/i.test(prompt);
+  if (disableGlowOrBorder && (prompt.includes('glow') || prompt.includes('perimeter') || prompt.includes('gradient') || prompt.includes('border') || prompt.includes('আলো'))) {
+    if (prompt.includes('glow') || prompt.includes('আলো')) {
+      themeArgs.glowLevel = 'off';
+      explanationParts.push('Disabled ambient glow halo');
+    }
+    if (prompt.includes('perimeter') || prompt.includes('gradient') || prompt.includes('border')) {
+      themeArgs.perimeterGradient = 'off';
+      explanationParts.push('Disabled animated perimeter gradient border');
+    }
+  } else if (prompt.includes('hero only')) {
+    themeArgs.perimeterGradient = 'hero';
+    explanationParts.push('Hero Banner animated gradient border only');
+  } else if (prompt.includes('closing only')) {
+    themeArgs.perimeterGradient = 'closing';
+    explanationParts.push('Closing Card animated gradient border only');
+  } else if (prompt.includes('radiant glow') || prompt.includes('glow') || prompt.includes('perimeter') || prompt.includes('gradient') || prompt.includes('আলো')) {
     themeArgs.glowLevel = 'radiant';
     themeArgs.perimeterGradient = 'active';
-    explanationParts.push('Radiant glow & perimeter gradient');
+    const pxMatch = prompt.match(/(\d{1,2})\s*px\s*(?:[a-z]+\s*)?glow/i) || prompt.match(/glow[^\d]*(\d{1,2})\s*px/i);
+    const glowPx = pxMatch ? Math.max(8, Math.min(40, parseInt(pxMatch[1], 10))) : 20;
+    const gColor = themeArgs.accentColor || activeProfile?.displayConfig?.themeTokens?.primaryColor || '#0d9488';
+    themeArgs.scopedCss = `.card-perimeter-gradient::after { filter: blur(${glowPx}px) !important; opacity: 0.78 !important; box-shadow: 0 0 ${glowPx}px ${gColor}; }`;
+    explanationParts.push(`Radiant ${glowPx}px glow & animated perimeter gradient`);
   }
 
   if (prompt.includes('ticker') || prompt.includes('news ticker')) {
-    themeArgs.tickerSpeed = 'normal';
-    explanationParts.push('Auto-scrolling updates ticker');
+    if (disableGlowOrBorder) {
+      themeArgs.tickerSpeed = 'off';
+      explanationParts.push('Paused updates ticker motion');
+    } else if (prompt.includes('fast')) {
+      themeArgs.tickerSpeed = 'fast';
+      explanationParts.push('Fast updates ticker speed');
+    } else if (prompt.includes('slow')) {
+      themeArgs.tickerSpeed = 'slow';
+      explanationParts.push('Slow updates ticker speed');
+    } else {
+      themeArgs.tickerSpeed = 'normal';
+      explanationParts.push('Auto-scrolling updates ticker');
+    }
   }
   if (prompt.includes('gallery marquee') || prompt.includes('marquee')) {
-    themeArgs.gallerySpeed = 'normal';
-    explanationParts.push('Gallery marquee loop');
+    themeArgs.gallerySpeed = disableGlowOrBorder ? 'off' : (prompt.includes('fast') ? 'fast' : 'normal');
+    explanationParts.push(disableGlowOrBorder ? 'Paused gallery marquee motion' : 'Gallery marquee loop');
+  }
+
+  if (prompt.includes('floating pill') || prompt.includes('floating cv') || prompt.includes('pdf pill')) {
+    themeArgs.showFloatingCvPill = !disableGlowOrBorder;
+    explanationParts.push(disableGlowOrBorder ? 'Hidden floating CV pill' : 'Enabled floating CV pill');
   }
 
   if (prompt.includes('map') || prompt.includes('coordinates') || prompt.includes('gps')) {
-    themeArgs.showMap = true;
-    explanationParts.push('Interactive field coordinates map');
-  }
-  if (prompt.includes('floating pill') || prompt.includes('floating cv') || prompt.includes('pdf pill')) {
-    themeArgs.showFloatingCvPill = true;
-    explanationParts.push('Floating quick-action CV pill');
+    if (disableGlowOrBorder) {
+      themeArgs.showMap = false;
+      explanationParts.push('Hidden map widget');
+    } else if (!patchArgs.mapCoordinates) {
+      themeArgs.showMap = true;
+      explanationParts.push('Enabled interactive map');
+    }
   }
 
   const colMatch = prompt.match(/\b([1-4])\s*(?:col|column|columns|কলাম)/i)
@@ -934,8 +1090,10 @@ Return JSON only:`;
     }
   }
 
+  let usedAiModel = Boolean(configured && !options.forceOffline && aiResponseJson);
   if (!aiResponseJson) {
     aiResponseJson = parseOfflineVibeIntent(userPrompt, activeProfile);
+    usedAiModel = false;
   }
 
   const hasActionsArray = Array.isArray(aiResponseJson.actions) && aiResponseJson.actions.length > 0;
@@ -973,6 +1131,17 @@ Return JSON only:`;
   const updatedProfile = applyVibeActions(activeProfile, actionsToRun);
   const { summary: diffSummary, items: diffItems } = calculateBeforeAfterDiff(activeProfile, updatedProfile);
 
+  let focusSection = 'home';
+  for (const act of actionsToRun) {
+    const a = act?.arguments || {};
+    if (a.mapCoordinates || typeof a.showMap === 'boolean') focusSection = 'contact';
+    else if (Array.isArray(a.addUpdates) && a.addUpdates.length) focusSection = 'updates';
+    else if (Array.isArray(a.addSkills) && a.addSkills.length) focusSection = 'skills';
+    else if (Array.isArray(a.addPublications) && a.addPublications.length) focusSection = 'publications';
+    else if (Array.isArray(a.addProjects) && a.addProjects.length) focusSection = 'projects';
+    else if (Array.isArray(a.addEducation) && a.addEducation.length) focusSection = 'education';
+  }
+
   const primaryTool = actionsToRun.length === 1 ? actionsToRun[0].tool : 'multi_step_vibe_edit';
   const checkpoint = await createCheckpoint(
     updatedProfile,
@@ -986,6 +1155,9 @@ Return JSON only:`;
     isConversational: false,
     hasChanges: true,
     toolUsed: primaryTool,
+    actionsCount: actionsToRun.length,
+    modeUsed: usedAiModel ? 'ai' : 'deterministic',
+    focusSection,
     argsUsed: actionsToRun.length === 1 ? (actionsToRun[0].arguments || {}) : actionsToRun,
     explanation: aiResponseJson.explanation || 'Applied requested changes safely.',
     diffSummary,

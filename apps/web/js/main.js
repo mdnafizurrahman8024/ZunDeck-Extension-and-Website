@@ -48,6 +48,9 @@ let activeProfile = workspaceStore.getState().profile;
 let studioMode = workspaceStore.getState().studioMode; // 'portfolio' | 'cv' | 'letters' | 'notes' | 'editor' | 'capture' | 'vibe' | 'matcher' | 'deploy'
 let visualEditor = null;
 let editorLivePreview = null;
+let vibeLivePreview = null;
+let isVibePreviewOpen = false;
+let vibePreviewControlsBound = false;
 let webCapturePanel = null;
 let webVibeStudio = null;
 let webMatcherPanel = null;
@@ -717,26 +720,163 @@ function initCaptureWorkspace() {
   }
 }
 
+function updateVibeLivePreviewContent(state, { focusSection = null, immediate = false } = {}) {
+  const iframe = document.getElementById('vibe-preview-iframe');
+  const frame = document.getElementById('vibe-device-frame');
+  if (!iframe || !state) return;
+
+  const cvProfiles = getCvProfiles(state.profile);
+  const activeCvProf = cvProfiles.find((p) => p.id === state.activeCvProfileId) || cvProfiles[0];
+  const currentMode = vibeLivePreview?.mode || 'portfolio';
+  const targetTpl = currentMode === 'cv' ? state.activeCvTemplateId : state.activePortfolioTemplateId;
+
+  if (!vibeLivePreview) {
+    vibeLivePreview = new LivePreviewController({
+      iframe,
+      wrapper: frame,
+      viewport: activeViewport,
+      mode: currentMode,
+      templateId: targetTpl,
+      cvTemplateId: state.activeCvTemplateId,
+      includedSections: activeCvProf?.includedSections || null,
+      theme: state.activeTheme,
+      showQr,
+      showPhoto: showCvPhoto,
+      isDemoMode: state.isDemoMode,
+      profile: state.profile
+    });
+  } else {
+    vibeLivePreview.templateId = targetTpl;
+    vibeLivePreview.cvTemplateId = state.activeCvTemplateId;
+    vibeLivePreview.includedSections = activeCvProf?.includedSections || null;
+    vibeLivePreview.theme = state.activeTheme;
+    vibeLivePreview.isDemoMode = state.isDemoMode;
+    vibeLivePreview.profile = state.profile;
+  }
+
+  if (focusSection) {
+    vibeLivePreview.setFocusSection(focusSection);
+  }
+  if (immediate) {
+    vibeLivePreview.updateNow();
+  } else {
+    vibeLivePreview.scheduleUpdate();
+  }
+}
+
+function setVibeLivePreviewOpen(open, { activityStage = 'idle', activityLabel = '', focusSection = null, previewMode = null } = {}) {
+  isVibePreviewOpen = Boolean(open);
+  const workspaceEl = document.getElementById('vibe-workspace');
+  const resizerEl = document.getElementById('vibe-panel-resizer');
+  const stageEl = document.getElementById('vibe-preview-stage');
+  const pillEl = document.getElementById('vibe-live-activity-pill');
+  const labelEl = document.getElementById('vibe-live-action-label');
+
+  if (workspaceEl) workspaceEl.classList.toggle('has-live-preview', isVibePreviewOpen);
+  if (resizerEl) resizerEl.style.display = isVibePreviewOpen ? 'block' : 'none';
+  if (stageEl) stageEl.style.display = isVibePreviewOpen ? 'flex' : 'none';
+  if (webVibeStudio) webVibeStudio.setPreviewOpenState(isVibePreviewOpen);
+
+  if (pillEl) {
+    pillEl.className = 'preview-mode-tag';
+    if (activityStage === 'running') {
+      pillEl.classList.add('vibe-live-activity-running');
+      pillEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Vibe Working Live...';
+    } else if (activityStage === 'done') {
+      pillEl.classList.add('vibe-live-activity-done');
+      pillEl.innerHTML = '<i class="fa-solid fa-circle-check"></i> Updated Live';
+    } else {
+      pillEl.innerHTML = '<i class="fa-solid fa-bolt"></i> Vibe Live Preview';
+    }
+  }
+  if (labelEl && activityLabel) {
+    labelEl.textContent = activityLabel;
+  }
+
+  if (isVibePreviewOpen) {
+    const state = workspaceStore.getState();
+    if (previewMode && vibeLivePreview) {
+      vibeLivePreview.mode = previewMode === 'cv' ? 'cv' : 'portfolio';
+    }
+    const btnPort = document.getElementById('btn-vibe-mode-portfolio');
+    const btnCv = document.getElementById('btn-vibe-mode-cv');
+    const activeM = previewMode || vibeLivePreview?.mode || 'portfolio';
+    if (btnPort && btnCv) {
+      btnPort.className = activeM === 'portfolio' ? 'btn-sm btn-primary active' : 'btn-sm btn-outline';
+      btnCv.className = activeM === 'cv' ? 'btn-sm btn-primary active' : 'btn-sm btn-outline';
+    }
+    updateVibeLivePreviewContent(state, { focusSection, immediate: true });
+  }
+}
+
+function bindVibePreviewToolbarControls() {
+  if (vibePreviewControlsBound) return;
+  vibePreviewControlsBound = true;
+
+  document.getElementById('btn-vibe-mode-portfolio')?.addEventListener('click', () => {
+    setVibeLivePreviewOpen(true, { previewMode: 'portfolio', activityLabel: 'Viewing Portfolio live preview' });
+  });
+  document.getElementById('btn-vibe-mode-cv')?.addEventListener('click', () => {
+    setVibeLivePreviewOpen(true, { previewMode: 'cv', activityLabel: 'Viewing CV & Resume live preview' });
+  });
+  document.getElementById('btn-vibe-popout')?.addEventListener('click', () => {
+    if (guardDemoExport()) return;
+    if (!vibeLivePreview) updateVibeLivePreviewContent(workspaceStore.getState(), { immediate: true });
+    vibeLivePreview?.openPopoutWindow();
+  });
+  document.getElementById('btn-vibe-close-preview')?.addEventListener('click', () => {
+    setVibeLivePreviewOpen(false);
+  });
+}
+
 function initVibeWorkspace() {
+  bindVibePreviewToolbarControls();
   const state = workspaceStore.getState();
   if (!webVibeStudio && dom.webVibePanelMount) {
     webVibeStudio = new VibeStudioController({
       container: dom.webVibePanelMount,
       profile: state.profile,
       isDemoMode: state.isDemoMode,
+      isPreviewOpen: isVibePreviewOpen,
       isExtension: false,
+      onTogglePreview: (open) => {
+        setVibeLivePreviewOpen(open, { activityLabel: open ? 'Side-by-side live preview ready' : '' });
+      },
+      onActivity: ({ stage, label, focusSection, toolUsed }) => {
+        const nextPreviewMode = toolUsed === 'tailor_cv_profile' ? 'cv' : null;
+        if (stage === 'running' || stage === 'done') {
+          setVibeLivePreviewOpen(true, {
+            activityStage: stage,
+            activityLabel: label,
+            focusSection: focusSection || null,
+            previewMode: nextPreviewMode
+          });
+        } else {
+          setVibeLivePreviewOpen(isVibePreviewOpen, { activityStage: stage, activityLabel: label });
+        }
+      },
       onRequestCloneToBlank: () => cloneBlueprintIntoWorkspace({ switchToEditor: false }),
-      onProfileUpdated: (updated) => {
+      onProfileUpdated: (updated, meta = {}) => {
         updated.meta = updated.meta || {};
         updated.meta.isCustomWorkspace = true;
         updated.meta.isDemoMode = false;
         workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updated, isDemoMode: false });
         savePrivateVault({ profile: updated, isCustom: true }).catch(() => {});
+        const nextPreviewMode = meta?.toolUsed === 'tailor_cv_profile' ? 'cv' : null;
+        setVibeLivePreviewOpen(true, {
+          activityStage: 'done',
+          activityLabel: meta?.explanation || 'Applied Vibe Coding changes live',
+          focusSection: meta?.focusSection || 'home',
+          previewMode: nextPreviewMode
+        });
       }
     });
     webVibeStudio.init();
   } else if (webVibeStudio) {
     webVibeStudio.setProfile(state.profile, { isDemoMode: state.isDemoMode });
+    if (isVibePreviewOpen) {
+      updateVibeLivePreviewContent(state, { immediate: true });
+    }
   }
 }
 
@@ -1616,6 +1756,7 @@ function initPanelResizer() {
 
   setupResizer(dom.panelResizer, dom.catalogSidebar, 'zundeck_sidebar_w', [dom.previewIframe]);
   setupResizer(document.getElementById('editor-panel-resizer'), document.getElementById('editor-sidebar'), 'zundeck_editor_sidebar_w', [dom.editorPreviewIframe]);
+  setupResizer(document.getElementById('vibe-panel-resizer'), document.getElementById('vibe-sidebar-stage'), 'zundeck_vibe_sidebar_w', [document.getElementById('vibe-preview-iframe')]);
 }
 
 // --- Mother Showcase Blueprint Clone-on-Edit & Reset Demo ---
@@ -2188,6 +2329,9 @@ function bindWorkspaceStore() {
       }
       if (webVibeStudio) {
         webVibeStudio.setProfile(state.profile, { isDemoMode: state.isDemoMode });
+      }
+      if (vibeLivePreview && isVibePreviewOpen) {
+        updateVibeLivePreviewContent(state, { immediate: studioMode === 'vibe' });
       }
       if (webMatcherPanel) {
         webMatcherPanel.setProfile(state.profile);

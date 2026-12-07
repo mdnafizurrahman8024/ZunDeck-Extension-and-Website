@@ -185,6 +185,21 @@ function initSidepanelVibe() {
       profile: state.profile,
       isDemoMode: state.isDemoMode,
       isExtension: true,
+      onTogglePreview: (open) => {
+        if (open && spLivePreview) {
+          spLivePreview.openPopoutWindow();
+        }
+      },
+      onActivity: ({ stage, label, focusSection, toolUsed }) => {
+        if (dom.autoSaveLabel && label) {
+          dom.autoSaveLabel.textContent = stage === 'running' ? 'Vibe Working...' : 'Updated Live';
+        }
+        if (stage === 'done' && spLivePreview) {
+          if (toolUsed === 'tailor_cv_profile') spLivePreview.setMode('cv');
+          if (focusSection) spLivePreview.setFocusSection(focusSection);
+          spLivePreview.updateNow();
+        }
+      },
       onRequestCloneToBlank: () => {
         const st = workspaceStore.dispatch({ type: 'CLONE_DESIGN_TO_BLANK', switchToEditor: false });
         activeProfile = st.profile;

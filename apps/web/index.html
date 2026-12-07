@@ -620,9 +620,37 @@
       <div class="capture-workspace-inner" id="web-capture-panel-mount"></div>
     </div>
 
-    <!-- Vibe Coding Studio Workspace (Part 8) -->
+    <!-- Vibe Coding Studio Split-Screen Workspace (Part 8 + Live Side Preview) -->
     <div class="vibe-workspace" id="vibe-workspace" style="display: none;">
-      <div class="vibe-workspace-inner" id="web-vibe-panel-mount"></div>
+      <aside class="vibe-sidebar-stage" id="vibe-sidebar-stage">
+        <div class="vibe-workspace-inner" id="web-vibe-panel-mount"></div>
+      </aside>
+      <div class="panel-resizer" id="vibe-panel-resizer" title="Drag left/right to resize Vibe Studio &amp; Live Preview" style="display: none;"></div>
+      <main class="editor-preview-stage vibe-preview-stage" id="vibe-preview-stage" style="display: none;">
+        <div class="editor-preview-toolbar">
+          <div class="editor-preview-meta">
+            <span class="preview-mode-tag" id="vibe-live-activity-pill">
+              <i class="fa-solid fa-bolt"></i> Vibe Live Preview
+            </span>
+            <span class="auto-save-status-badge" id="vibe-live-action-label">Live workspace preview</span>
+          </div>
+          <div class="editor-preview-tools">
+            <div class="editor-preview-mode-pills">
+              <button type="button" class="btn-sm btn-primary active" id="btn-vibe-mode-portfolio">Portfolio</button>
+              <button type="button" class="btn-sm btn-outline" id="btn-vibe-mode-cv">CV &amp; Resume</button>
+            </div>
+            <button type="button" class="btn-sm btn-outline" id="btn-vibe-popout" title="Pop-Out Vibe Live Preview to Full Browser Tab">
+              <i class="fa-solid fa-arrow-up-right-from-square"></i> Pop-Out
+            </button>
+            <button type="button" class="btn-sm btn-outline" id="btn-vibe-close-preview" title="Hide Side Live Preview">
+              <i class="fa-solid fa-xmark"></i>
+            </button>
+          </div>
+        </div>
+        <div class="editor-device-frame" id="vibe-device-frame">
+          <iframe id="vibe-preview-iframe" class="editor-preview-iframe" title="ZunDeck Vibe Coding Live Preview"></iframe>
+        </div>
+      </main>
     </div>
 
     <!-- Job & PhD Matcher Workspace (Part 8) -->

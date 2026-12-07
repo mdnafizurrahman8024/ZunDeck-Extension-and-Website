@@ -42,6 +42,9 @@ export function renderVibeStudioHtml(state = {}) {
   const messages = Array.isArray(state.messages) ? state.messages : [];
   const latestDiff = state.latestDiff || null;
   const isPromptPaneOpen = Boolean(state.isPromptPaneOpen);
+  const isPreviewOpen = Boolean(state.isPreviewOpen);
+  const isProcessing = Boolean(state.isProcessing);
+  const activeStepLabel = state.activeStepLabel || 'Executing Vibe Coding edits...';
   const promptEngMessages = Array.isArray(state.promptEngMessages) ? state.promptEngMessages : [];
 
   return `
@@ -60,6 +63,10 @@ export function renderVibeStudioHtml(state = {}) {
         </div>
 
         <div class="vibe-header-tools">
+          <button type="button" class="btn-tool ${isPreviewOpen ? 'active' : ''}" id="btn-toggle-vibe-preview" title="Toggle Side-by-Side Live Preview Panel">
+            <i class="fa-solid fa-eye"></i>
+            <span>Live Preview</span>
+          </button>
           <button type="button" class="btn-tool ${isPromptPaneOpen ? 'active' : ''}" id="btn-toggle-prompt-chat" title="Interactive AI Prompt Engineering Side Panel">
             <i class="fa-solid fa-comments"></i>
             <span>Prompt with AI</span>
@@ -131,7 +138,7 @@ export function renderVibeStudioHtml(state = {}) {
               <div class="vibe-message-row ${msg.role === 'user' ? 'user-msg' : 'agent-msg'}">
                 <div class="vibe-msg-bubble">
                   <div class="vibe-msg-header">
-                    <span class="vibe-msg-author">${msg.role === 'user' ? 'You' : 'ZunDeck Agent'}</span>
+                    <span class="vibe-msg-author">${msg.role === 'user' ? 'You' : 'ZunDeck Agent'}${msg.engineTag ? ` <span style="font-size:0.65rem;opacity:0.8;font-weight:500;">(${escapeHtml(msg.engineTag)})</span>` : ''}</span>
                     <span class="vibe-msg-time">${msg.time || ''}</span>
                   </div>
                   <p class="vibe-msg-text">${escapeHtml(msg.text)}</p>
@@ -143,6 +150,17 @@ export function renderVibeStudioHtml(state = {}) {
                 </div>
               </div>
             `).join('')}
+
+            ${isProcessing ? `
+              <div class="vibe-message-row agent-msg" id="vibe-processing-bubble">
+                <div class="vibe-msg-bubble" style="border-color:var(--primary);background:rgba(13,148,136,0.08);">
+                  <div class="vibe-msg-header">
+                    <span class="vibe-msg-author"><i class="fa-solid fa-spinner fa-spin" style="color:var(--primary);"></i> Working Live...</span>
+                  </div>
+                  <p class="vibe-msg-text" style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(activeStepLabel)}</p>
+                </div>
+              </div>
+            ` : ''}
           </div>
 
           <!-- Vibe Chat Input Stage -->
@@ -356,12 +374,22 @@ export class VibeStudioController {
     this.executionMode = 'free';
     this.freeOnly = false;
     this.isProcessing = false;
+    this.activeStepLabel = '';
     this.isPromptPaneOpen = false;
+    this.isPreviewOpen = Boolean(options.isPreviewOpen);
     this.isKeyVisible = false;
     this._delegatedEventsBound = false;
 
     this.onProfileUpdated = typeof options.onProfileUpdated === 'function' ? options.onProfileUpdated : () => {};
     this.onRequestCloneToBlank = typeof options.onRequestCloneToBlank === 'function' ? options.onRequestCloneToBlank : null;
+    this.onTogglePreview = typeof options.onTogglePreview === 'function' ? options.onTogglePreview : null;
+    this.onActivity = typeof options.onActivity === 'function' ? options.onActivity : null;
+  }
+
+  setPreviewOpenState(isOpen) {
+    this.isPreviewOpen = Boolean(isOpen);
+    const btn = this.container?.querySelector('#btn-toggle-vibe-preview');
+    btn?.classList.toggle('active', this.isPreviewOpen);
   }
 
   async init() {
@@ -394,6 +422,9 @@ export class VibeStudioController {
       messages: this.messages,
       latestDiff: this.latestDiff,
       isPromptPaneOpen: this.isPromptPaneOpen,
+      isPreviewOpen: this.isPreviewOpen,
+      isProcessing: this.isProcessing,
+      activeStepLabel: this.activeStepLabel,
       promptEngMessages: this.promptEngMessages
     });
 
@@ -437,6 +468,14 @@ export class VibeStudioController {
         this.onProfileUpdated(this.activeProfile);
         this.render();
       }
+    });
+
+    // Toggle Side-by-Side Live Preview
+    const btnTogglePreview = this.container.querySelector('#btn-toggle-vibe-preview');
+    btnTogglePreview?.addEventListener('click', () => {
+      this.isPreviewOpen = !this.isPreviewOpen;
+      this.onTogglePreview?.(this.isPreviewOpen);
+      this.render();
     });
 
     // Toggle Prompt Engineering Pane
@@ -623,6 +662,7 @@ export class VibeStudioController {
 
   async handleUserMessage(userText) {
     this.isProcessing = true;
+    this.activeStepLabel = `Analyzing request & updating workspace live: "${userText.slice(0, 60)}${userText.length > 60 ? '...' : ''}"`;
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     this.messages.push({
@@ -630,6 +670,7 @@ export class VibeStudioController {
       text: userText,
       time: nowTime
     });
+    this.onActivity?.({ stage: 'running', label: this.activeStepLabel, prompt: userText });
     this.render();
 
     try {
@@ -655,15 +696,35 @@ export class VibeStudioController {
         };
       }
 
+      const engineTag = result.isConversational
+        ? 'Reply'
+        : (result.modeUsed === 'ai' ? 'AI Tool Engine' : 'Deterministic Engine');
+
       this.messages.push({
         role: 'agent',
         text: `${result.explanation}${autoClonedNotice}`,
         diffSummary: result.hasChanges ? result.diffSummary : null,
+        engineTag,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
 
       if (result.hasChanges) {
-        this.onProfileUpdated(this.activeProfile);
+        this.isPreviewOpen = true;
+        this.onProfileUpdated(this.activeProfile, {
+          focusSection: result.focusSection || 'home',
+          explanation: result.explanation,
+          toolUsed: result.toolUsed,
+          modeUsed: result.modeUsed
+        });
+        this.onActivity?.({
+          stage: 'done',
+          label: `Applied: ${result.explanation}`,
+          focusSection: result.focusSection || 'home',
+          toolUsed: result.toolUsed,
+          profile: this.activeProfile
+        });
+      } else {
+        this.onActivity?.({ stage: 'idle', label: 'Conversational answer ready' });
       }
     } catch (err) {
       this.messages.push({
@@ -671,8 +732,10 @@ export class VibeStudioController {
         text: `Error processing command: ${err.message}`,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
+      this.onActivity?.({ stage: 'error', label: `Error: ${err.message}` });
     } finally {
       this.isProcessing = false;
+      this.activeStepLabel = '';
       this.render();
       const msgStage = this.container.querySelector('#vibe-chat-messages');
       if (msgStage) msgStage.scrollTop = msgStage.scrollHeight;
