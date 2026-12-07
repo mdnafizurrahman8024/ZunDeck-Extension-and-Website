@@ -18,6 +18,15 @@ import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
 import { WorkspaceStateStore } from '../core/storage/workspace-state.js';
 import { VisualEditorController } from '../core/ui/visual-editor.js';
 import { LivePreviewController } from '../core/ui/live-preview.js';
+import {
+  latLngToWorldPx,
+  worldPxToLatLng
+} from '../core/ui/pin-map-widget.js';
+import {
+  searchNominatimLocation,
+  reverseNominatimLocation,
+  updateProfileLocation
+} from '../core/ui/location-contact-editor.js';
 import { clearCheckpoints, undoCheckpoint, getCheckpoints } from '../core/storage/checkpoint-timeline.js';
 import {
   processVibeAgentMessage,
@@ -305,4 +314,49 @@ test('7. Real-Time Visual Editor -> Live Preview Binding (Input + Chrome Autofil
   // Simulate direct typing in Role Badge
   roleBadgeEl.trigger('input', 'Research Fellow');
   assert.ok(fakeIframe.srcdoc.includes('Research Fellow'), 'CV live preview updates immediately on input event');
+});
+
+test('8. Interactive Pinpoint Map, Search Auto-Fill & All 31 Templates Cross-Preview Consistency', async () => {
+  // 1. Verify Web Mercator projection round-trip for interactive click-to-pin math
+  const targetLat = 24.3745;
+  const targetLng = 88.6042;
+  const px = latLngToWorldPx(targetLat, targetLng, 14);
+  const back = worldPxToLatLng(px.x, px.y, 14);
+  assert.ok(Math.abs(back.lat - targetLat) < 0.0005, 'Mercator round-trip preserves latitude');
+  assert.ok(Math.abs(back.lng - targetLng) < 0.0005, 'Mercator round-trip preserves longitude');
+
+  // 2. Verify location search (mocked fetch failure falls back cleanly to catalog)
+  const searchResults = await searchNominatimLocation('Rajshahi', {
+    fetch: async () => { throw new Error('offline'); },
+    fallbackMock: true
+  });
+  assert.ok(searchResults.length >= 1, 'Search returns Rajshahi pinpoint match');
+  assert.strictEqual(searchResults[0].city, 'Rajshahi');
+  assert.strictEqual(searchResults[0].country, 'Bangladesh');
+
+  // 3. Verify reverse geocode nearest-match offline auto-fill from pinned map click
+  const reversed = await reverseNominatimLocation(24.3746, 88.6043, {
+    fetch: async () => { throw new Error('offline'); }
+  });
+  assert.strictEqual(reversed.city, 'Rajshahi', 'Map click reverse-geocodes City cleanly');
+  assert.strictEqual(reversed.country, 'Bangladesh', 'Map click reverse-geocodes Country cleanly');
+
+  // 4. Verify Blank Workspace cleanup & All 31 Portfolio templates render identity + pinned map consistently
+  const blank = cloneDesignWithBlankData(fallbackData);
+  const blankFlagshipHtml = renderPortfolioHtml(blank, { templateId: 'acad-flagship', isDemoMode: false });
+  assert.ok(!blankFlagshipHtml.includes('>Hello, I am<'), 'Blank workspace never shows dangling "Hello, I am"');
+  assert.ok(!blankFlagshipHtml.includes('Core Domain Skills'), 'Blank workspace hides empty skill subheadings');
+  assert.ok(!blankFlagshipHtml.includes('<iframe id="google-map-iframe"'), 'Unpinned blank workspace avoids Null-Island (0,0) map');
+
+  // Drop pin on Rajshahi and set user name
+  blank.identity.fullName = 'Dr. Researcher Demo';
+  updateProfileLocation(blank, reversed);
+
+  for (const tpl of PORTFOLIO_CATALOG) {
+    const html = renderPortfolioHtml(blank, { templateId: tpl.id, isDemoMode: false });
+    assert.ok(html.includes('Dr. Researcher Demo'), `${tpl.id} renders candidate full name`);
+    assert.ok(html.includes('<iframe id="google-map-iframe"'), `${tpl.id} renders interactive map iframe when pinned`);
+    assert.ok(html.includes('tile.openstreetmap.org/15/'), `${tpl.id} renders OSM slippy tile pin backdrop`);
+    assert.ok(html.includes('24.374600° N, 88.604300° E'), `${tpl.id} renders exact GPS readout pill`);
+  }
 });

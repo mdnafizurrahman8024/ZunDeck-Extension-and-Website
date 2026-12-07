@@ -5,7 +5,14 @@ import { createAutoSaveController } from '../storage/auto-save-engine.js';
 import { savePrivateVault, saveWorkspace } from '../storage/vault-storage.js';
 import { BADGE_PRESETS, renderBadgePill } from './badge-picker.js';
 import { renderLinksEditorHtml } from './links-manager.js';
-import { renderLocationContactEditorHtml, updateProfileLocation, updateProfileContactConfig } from './location-contact-editor.js';
+import {
+  renderLocationContactEditorHtml,
+  updateProfileLocation,
+  updateProfileContactConfig,
+  searchNominatimLocation,
+  reverseNominatimLocation
+} from './location-contact-editor.js';
+import { InteractivePinMapController } from './pin-map-widget.js';
 import { fetchPublicationByDoi, fetchWorksByOrcid } from '../parsers/doi-orcid-fetcher.js';
 import { renderMediaManagerHtml, MediaManagerController } from './media-manager.js';
 import { renderDocsManagerHtml, DocsManagerController } from './docs-manager.js';
@@ -52,6 +59,7 @@ export class VisualEditorController {
     this.onSelectTemplate = typeof options.onSelectTemplate === 'function' ? options.onSelectTemplate : null;
     this.onRequestCloneToBlank = typeof options.onRequestCloneToBlank === 'function' ? options.onRequestCloneToBlank : null;
     this.onSwitchPreviewMode = typeof options.onSwitchPreviewMode === 'function' ? options.onSwitchPreviewMode : null;
+    this.onFocusSection = typeof options.onFocusSection === 'function' ? options.onFocusSection : null;
     this.activeTab = options.activeTab || 'identity';
     this.isDemoMode = typeof options.isDemoMode === 'boolean' ? options.isDemoMode : !this.profile?.meta?.isCustomWorkspace;
     this.activeCvProfileId = options.activeCvProfileId || null;
@@ -1007,6 +1015,22 @@ export class VisualEditorController {
       btn.addEventListener('click', (e) => {
         this.activeTab = e.currentTarget.getAttribute('data-ve-tab');
         this.render();
+        const sectionMap = {
+          identity: 'home',
+          links: 'home',
+          publications: 'publications',
+          research: 'research',
+          projects: 'projects',
+          education: 'education',
+          certifications: 'training',
+          media: 'gallery',
+          documents: 'documents',
+          contact: 'contact'
+        };
+        const targetSection = sectionMap[this.activeTab];
+        if (targetSection) {
+          this.onFocusSection?.(targetSection);
+        }
       });
     });
 
@@ -1447,19 +1471,140 @@ export class VisualEditorController {
     }
 
     if (this.activeTab === 'contact') {
+      const currentLoc = this.profile?.identity?.location || {};
+      const mapMount = this.container.querySelector('#loc-pin-map-container');
+      const cityEl = this.container.querySelector('#loc-city');
+      const countryEl = this.container.querySelector('#loc-country');
+      const latEl = this.container.querySelector('#loc-lat');
+      const lngEl = this.container.querySelector('#loc-lng');
+      const addrEl = this.container.querySelector('#loc-address');
+      const searchInputEl = this.container.querySelector('#loc-search-input');
+      const searchBtnEl = this.container.querySelector('#btn-search-loc');
+      const resultsEl = this.container.querySelector('#loc-results-container');
+
+      const syncLocInputs = (loc) => {
+        if (cityEl && loc.city !== undefined) cityEl.value = loc.city || '';
+        if (countryEl && loc.country !== undefined) countryEl.value = loc.country || '';
+        if (latEl && typeof loc.lat === 'number' && !Number.isNaN(loc.lat)) latEl.value = String(loc.lat);
+        if (lngEl && typeof loc.lng === 'number' && !Number.isNaN(loc.lng)) lngEl.value = String(loc.lng);
+        if (addrEl && loc.rawAddress !== undefined) addrEl.value = loc.rawAddress || '';
+      };
+
+      const pinMap = mapMount ? new InteractivePinMapController({
+        container: mapMount,
+        lat: currentLoc.lat,
+        lng: currentLoc.lng,
+        onPinSelect: async ({ lat, lng }) => {
+          if (this._guardDemoEdit()) return;
+          this.profile.identity = this.profile.identity || {};
+          updateProfileLocation(this.profile, { lat, lng });
+          syncLocInputs({ lat, lng });
+          this.notifyChange();
+          this.onFocusSection?.('contact');
+
+          const rev = await reverseNominatimLocation(lat, lng);
+          if (rev && !this.isDemoMode) {
+            this.profile.identity = this.profile.identity || {};
+            updateProfileLocation(this.profile, {
+              city: rev.city || this.profile.identity.location?.city || '',
+              country: rev.country || this.profile.identity.location?.country || '',
+              lat: rev.lat,
+              lng: rev.lng,
+              rawAddress: rev.rawAddress || this.profile.identity.location?.rawAddress || ''
+            });
+            syncLocInputs(this.profile.identity.location);
+            if (searchInputEl && rev.city) searchInputEl.value = rev.city;
+            this.notifyChange();
+            this.onFocusSection?.('contact');
+          }
+        }
+      }) : null;
+      pinMap?.render();
+
+      const applyLocationPick = ({ city, country, lat, lng, rawAddress }, { zoom = 15 } = {}) => {
+        this.profile.identity = this.profile.identity || {};
+        updateProfileLocation(this.profile, {
+          city: city || '',
+          country: country || '',
+          lat,
+          lng,
+          rawAddress: rawAddress || ''
+        });
+        syncLocInputs(this.profile.identity.location);
+        if (searchInputEl && city) searchInputEl.value = city;
+        pinMap?.setView(lat, lng, zoom, { dropPin: true });
+        this.notifyChange();
+        this.onFocusSection?.('contact');
+      };
+
+      const executeLocationSearch = async () => {
+        if (this._guardDemoEdit()) return;
+        const q = searchInputEl?.value?.trim() || '';
+        if (q.length < 2) return;
+        if (searchBtnEl) {
+          searchBtnEl.disabled = true;
+          searchBtnEl.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i>';
+        }
+        try {
+          const matches = await searchNominatimLocation(q, { fallbackMock: true });
+          if (resultsEl) {
+            if (!matches.length) {
+              resultsEl.style.display = 'block';
+              resultsEl.innerHTML = `<div class="loc-result-empty">No results for "${escapeHtml(q)}". Try another city or click directly on the map below to pinpoint.</div>`;
+            } else {
+              resultsEl.style.display = 'block';
+              resultsEl.innerHTML = matches.map((item, idx) => `
+                <button type="button" class="loc-result-item ${idx === 0 ? 'selected' : ''}" data-loc-idx="${idx}">
+                  <i class="fa-solid fa-location-dot"></i>
+                  <div>
+                    <div class="loc-result-name">${escapeHtml(item.name || item.rawAddress || '')}</div>
+                    <div class="loc-result-coords">${Number(item.lat).toFixed(4)}°, ${Number(item.lng).toFixed(4)}°</div>
+                  </div>
+                </button>
+              `).join('');
+
+              resultsEl.querySelectorAll('.loc-result-item').forEach((btn) => {
+                btn.addEventListener('click', () => {
+                  const idx = parseInt(btn.getAttribute('data-loc-idx'), 10);
+                  const chosen = matches[idx];
+                  if (!chosen) return;
+                  resultsEl.querySelectorAll('.loc-result-item').forEach((b) => b.classList.remove('selected'));
+                  btn.classList.add('selected');
+                  applyLocationPick(chosen, { zoom: 14 });
+                });
+              });
+
+              applyLocationPick(matches[0], { zoom: 14 });
+            }
+          }
+        } finally {
+          if (searchBtnEl) {
+            searchBtnEl.disabled = false;
+            searchBtnEl.innerHTML = '<i class="fa-solid fa-magnifying-glass-location"></i> Search';
+          }
+        }
+      };
+
+      searchBtnEl?.addEventListener('click', executeLocationSearch);
+      searchInputEl?.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          executeLocationSearch();
+        }
+      });
+
       this.container.querySelectorAll('.loc-preset-pill').forEach((btn) => {
         btn.addEventListener('click', (e) => {
           if (this._guardDemoEdit()) return;
           const target = e.currentTarget;
-          updateProfileLocation(this.profile, {
+          if (resultsEl) resultsEl.style.display = 'none';
+          applyLocationPick({
             city: target.getAttribute('data-preset-city'),
             country: target.getAttribute('data-preset-country'),
             lat: parseFloat(target.getAttribute('data-preset-lat')),
             lng: parseFloat(target.getAttribute('data-preset-lng')),
             rawAddress: target.getAttribute('data-preset-address')
-          });
-          this.notifyChange();
-          this.render();
+          }, { zoom: 15 });
         });
       });
 
@@ -1472,6 +1617,7 @@ export class VisualEditorController {
             showForm: mode === 'web3forms' || mode === 'formsubmit'
           });
           this.notifyChange();
+          this.onFocusSection?.('contact');
           this.render();
         });
       });
@@ -1489,12 +1635,20 @@ export class VisualEditorController {
       bindInput('#loc-lat', (v) => {
         this.profile.identity = this.profile.identity || {};
         this.profile.identity.location = this.profile.identity.location || {};
-        this.profile.identity.location.lat = parseFloat(v) || 0;
+        const parsed = parseFloat(v);
+        this.profile.identity.location.lat = Number.isNaN(parsed) ? null : parsed;
+        if (!Number.isNaN(parsed) && typeof this.profile.identity.location.lng === 'number') {
+          pinMap?.setView(parsed, this.profile.identity.location.lng, 14, { dropPin: true });
+        }
       });
       bindInput('#loc-lng', (v) => {
         this.profile.identity = this.profile.identity || {};
         this.profile.identity.location = this.profile.identity.location || {};
-        this.profile.identity.location.lng = parseFloat(v) || 0;
+        const parsed = parseFloat(v);
+        this.profile.identity.location.lng = Number.isNaN(parsed) ? null : parsed;
+        if (!Number.isNaN(parsed) && typeof this.profile.identity.location.lat === 'number') {
+          pinMap?.setView(this.profile.identity.location.lat, parsed, 14, { dropPin: true });
+        }
       });
       bindInput('#loc-address', (v) => {
         this.profile.identity = this.profile.identity || {};

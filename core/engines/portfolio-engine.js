@@ -285,7 +285,9 @@ export function renderPortfolioHtml(profile, options = {}) {
   // Skills Categories
   let skillsHtml = '';
   if (skills && typeof skills === 'object') {
-    skillsHtml = Object.entries(skills).map(([key, cat]) => `
+    skillsHtml = Object.entries(skills)
+      .filter(([, cat]) => Array.isArray(cat?.skills) && cat.skills.length > 0)
+      .map(([key, cat]) => `
       <div class="skills-category-box">
         <h3 class="skills-category-title">
           <i class="${escapeHtml(cat.icon || 'fa-solid fa-check')}"></i>
@@ -654,6 +656,44 @@ export function renderPortfolioHtml(profile, options = {}) {
       z-index: 2;
     }
 
+    /* Top-Hero Identity Card (For top-hero-full templates without left sticky sidebar) */
+    .top-hero-profile-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-color);
+      border-radius: var(--card-radius);
+      padding: 24px 28px;
+      margin-bottom: 20px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      box-shadow: var(--shadow-sm);
+    }
+    .top-hero-id-left {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      min-width: 240px;
+      flex: 1;
+    }
+    .top-hero-id-meta {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .top-hero-id-right {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      flex: 1;
+      min-width: 220px;
+    }
+    @media (max-width: 760px) {
+      .top-hero-id-right { align-items: flex-start; }
+    }
+
     /* Google Map & Interactive Location Controls */
     .map-embed-container {
       border-radius: 14px;
@@ -663,6 +703,32 @@ export function renderPortfolioHtml(profile, options = {}) {
       position: relative;
       background: var(--bg-subtle);
       margin-bottom: 12px;
+      min-height: 290px;
+    }
+    .map-tile-fallback {
+      position: absolute;
+      inset: 0;
+      z-index: 1;
+      overflow: hidden;
+      pointer-events: none;
+      background: #0f172a;
+    }
+    .map-embed-iframe-wrap {
+      position: relative;
+      z-index: 2;
+      width: 100%;
+      height: 290px;
+    }
+    .map-pin-center-badge {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -100%);
+      z-index: 3;
+      font-size: 30px;
+      color: #ef4444;
+      filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.55));
+      pointer-events: none;
     }
     .map-toggle-bar {
       display: flex;
@@ -2434,7 +2500,7 @@ export function renderPortfolioHtml(profile, options = {}) {
           ${identity.avatar ? `
             <img src="${sanitizeUrl(identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Profile')}" class="sidebar-avatar-img" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
           ` : `
-            <div class="sidebar-avatar-img avatar-initials-placeholder">${escapeHtml((identity.fullName || 'P').charAt(0).toUpperCase())}</div>
+            <div class="sidebar-avatar-img avatar-initials-placeholder">${identity.fullName ? escapeHtml(identity.fullName.trim().charAt(0).toUpperCase()) : '<i class="fa-solid fa-user" style="font-size:2.2rem;"></i>'}</div>
           `}
           <span class="sidebar-status-dot" title="Active"></span>
         </div>
@@ -2465,6 +2531,31 @@ export function renderPortfolioHtml(profile, options = {}) {
       <!-- Right Scrollable Content Feed -->
       <div class="scrollable-feed">
 
+        ${!isSplitLayout ? `
+        <section class="top-hero-profile-card">
+          <div class="top-hero-id-left">
+            ${identity.avatar ? `
+              <img src="${sanitizeUrl(identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Profile')}" class="sidebar-avatar-img" style="width:78px;height:78px;" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
+            ` : `
+              <div class="sidebar-avatar-img avatar-initials-placeholder" style="width:78px;height:78px;font-size:1.6rem;">${identity.fullName ? escapeHtml(identity.fullName.trim().charAt(0).toUpperCase()) : '<i class="fa-solid fa-user" style="font-size:1.7rem;"></i>'}</div>
+            `}
+            <div class="top-hero-id-meta">
+              <h1 class="sidebar-name" style="margin:0;text-align:left;">${escapeHtml(identity.fullName || 'Your Name')}</h1>
+              ${identity.roleBadge ? `<div class="sidebar-role" style="text-align:left;">${escapeHtml(identity.roleBadge)}</div>` : ''}
+              ${identity.quote ? `<div style="font-size:0.8rem;color:var(--text-muted);font-style:italic;">&ldquo;${escapeHtml(identity.quote)}&rdquo;</div>` : ''}
+            </div>
+          </div>
+          <div class="top-hero-id-right">
+            ${identity.email ? `
+              <a href="mailto:${escapeHtml(identity.email)}" class="sidebar-email-box" style="width:auto;margin:0;">
+                <i class="fa-solid fa-envelope"></i> ${escapeHtml(identity.email)}
+              </a>
+            ` : ''}
+            ${microBadgesHtml ? `<div class="micro-badges-grid" style="justify-content:flex-end;">${microBadgesHtml}</div>` : ''}
+          </div>
+        </section>
+        ` : ''}
+
         <!-- 1. Top Cover Banner (Animated Perimeter Gradient) -->
         ${layout.heroBanner && (identity.banner || isDemoMode || isVisible('banner')) ? `
           <div class="hero-banner-card ${hasHeroBorder ? 'card-perimeter-gradient' : ''}" id="home">
@@ -2482,18 +2573,27 @@ export function renderPortfolioHtml(profile, options = {}) {
         ` : ''}
 
         ${(() => {
-          const hasExplicitCustomCoords = typeof identity.location?.lat === 'number' && !Number.isNaN(identity.location.lat);
-          const isFallbackDefaultCoords = hasExplicitCustomCoords && identity.location.lat === 24.3745 && identity.location.lng === 88.6042;
+          const rawLat = identity.location?.lat;
+          const rawLng = identity.location?.lng;
+          const hasExplicitCustomCoords = typeof rawLat === 'number' && !Number.isNaN(rawLat) && typeof rawLng === 'number' && !Number.isNaN(rawLng) && (Math.abs(rawLat) > 0.0005 || Math.abs(rawLng) > 0.0005);
+          const isFallbackDefaultCoords = hasExplicitCustomCoords && rawLat === 24.3745 && rawLng === 88.6042;
           const mapLat = isDemoMode && (!hasExplicitCustomCoords || isFallbackDefaultCoords)
             ? 24.374042779653543
-            : (hasExplicitCustomCoords ? identity.location.lat : null);
+            : (hasExplicitCustomCoords ? rawLat : null);
           const mapLng = isDemoMode && (!hasExplicitCustomCoords || isFallbackDefaultCoords)
             ? 88.64418181747487
-            : (typeof identity.location?.lng === 'number' && !Number.isNaN(identity.location.lng) ? identity.location.lng : null);
+            : (hasExplicitCustomCoords ? rawLng : null);
           const hasMapCoords = mapLat !== null && mapLng !== null && displayConfig.showMap !== false;
           const coordsLabel = hasMapCoords
             ? `${Math.abs(mapLat).toFixed(6)}° ${mapLat >= 0 ? 'N' : 'S'}, ${Math.abs(mapLng).toFixed(6)}° ${mapLng >= 0 ? 'E' : 'W'}`
             : '';
+
+          const osmBbox = hasMapCoords
+            ? `${(mapLng - 0.015).toFixed(5)},${(mapLat - 0.01).toFixed(5)},${(mapLng + 0.015).toFixed(5)},${(mapLat + 0.01).toFixed(5)}`
+            : '';
+          const osmTileZ = 15;
+          const osmTileX = hasMapCoords ? Math.floor(((mapLng + 180) / 360) * Math.pow(2, osmTileZ)) : 0;
+          const osmTileY = hasMapCoords ? Math.floor((1 - Math.log(Math.tan((mapLat * Math.PI) / 180) + 1 / Math.cos((mapLat * Math.PI) / 180)) / Math.PI) / 2 * Math.pow(2, osmTileZ)) : 0;
 
           const renderedSections = {
             about: isVisible('about') ? `
@@ -2503,7 +2603,7 @@ export function renderPortfolioHtml(profile, options = {}) {
                     <img src="${sanitizeUrl(identity.introAvatar)}" alt="${escapeHtml(identity.fullName || 'About')}" class="about-avatar-img" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/Image-1.png';"` : `onerror="this.style.display='none';"`}>
                   ` : ''}
                   <div>
-                    <h2 class="card-heading">${escapeHtml(identity.salutation || (identity.shortName || identity.fullName ? 'Hi, This is ' + (identity.shortName || identity.fullName) : 'About Me'))}</h2>
+                    <h2 class="card-heading">${escapeHtml(identity.salutation || ((identity.shortName || identity.fullName) ? 'Hi, This is ' + (identity.shortName || identity.fullName) : 'About Me'))}</h2>
                     <div class="card-subheading">${escapeHtml(identity.institution || identity.tagline || '')}</div>
                   </div>
                 </div>
@@ -2572,7 +2672,7 @@ export function renderPortfolioHtml(profile, options = {}) {
                 ${galleryHtml}
               </section>` : '',
             contact: isVisible('contact') ? `
-              <section class="feed-card" id="contact" data-lat="${hasMapCoords ? mapLat : ''}" data-lng="${hasMapCoords ? mapLng : ''}">
+              <section class="feed-card" id="contact" data-lat="${hasMapCoords ? mapLat : ''}" data-lng="${hasMapCoords ? mapLng : ''}" data-osm-bbox="${escapeHtml(osmBbox)}">
                 ${renderSectionHeader('Where to Find Me & Get in Touch', 'Location, institutional office, and verified communication channels', 'fa-solid fa-location-dot')}
                 ${hasMapCoords ? `
                   <div class="map-toggle-bar">
@@ -2591,9 +2691,20 @@ export function renderPortfolioHtml(profile, options = {}) {
                     </button>
                   </div>
                   <div class="map-embed-container">
-                    <iframe id="google-map-iframe" src="https://maps.google.com/maps?q=${mapLat},${mapLng}&amp;t=h&amp;z=17&amp;ie=UTF8&amp;iwloc=A&amp;output=embed" width="100%" height="290" style="border:0; display:block;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Google Map Location"></iframe>
+                    <div class="map-tile-fallback" aria-hidden="true">
+                      <img src="https://tile.openstreetmap.org/${osmTileZ}/${osmTileX}/${osmTileY}.png" alt="" style="width:100%;height:100%;object-fit:cover;opacity:0.88;" onerror="this.style.display='none'">
+                      <div class="map-pin-center-badge"><i class="fa-solid fa-location-dot"></i></div>
+                    </div>
+                    <div class="map-embed-iframe-wrap">
+                      <iframe id="google-map-iframe" src="https://maps.google.com/maps?q=${mapLat},${mapLng}&amp;t=h&amp;z=17&amp;ie=UTF8&amp;iwloc=A&amp;output=embed" width="100%" height="290" style="border:0; display:block;" allowfullscreen="" loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="Interactive Pinned Location Map"></iframe>
+                    </div>
                   </div>
-                ` : ''}
+                ` : (!isDemoMode ? `
+                  <div style="padding:16px;border-radius:10px;border:1px dashed var(--border-color);background:var(--bg-subtle);color:var(--text-muted);font-size:0.84rem;margin-bottom:14px;">
+                    <i class="fa-solid fa-map-pin" style="color:var(--primary);margin-right:6px;"></i>
+                    No location pinned yet &mdash; search your campus/city or click directly on the interactive map in <strong>Visual Editor &rarr; Map &amp; Contact</strong> to drop a pin.
+                  </div>
+                ` : '')}
                 <p style="font-size: 0.88rem; color: var(--text-secondary); margin-bottom: 16px;">
                   ${identity.location?.rawAddress ? `<strong>Address:</strong> ${escapeHtml(identity.location.rawAddress)}<br>` : ''}
                   ${identity.email ? `<strong>Email:</strong> <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a><br>` : ''}
@@ -2807,7 +2918,7 @@ export function renderPortfolioHtml(profile, options = {}) {
         observedSections.forEach(function(s) { sectionObserver.observe(s); });
       }
 
-      // 2. Google Map Satellite vs Standard View Switcher
+      // 2. Google Satellite vs OpenStreetMap Interactive Standard Pin Switcher
       window.switchMapMode = function(mode) {
         var mapIframe = document.getElementById('google-map-iframe');
         var contactSec = document.getElementById('contact');
@@ -2816,9 +2927,14 @@ export function renderPortfolioHtml(profile, options = {}) {
         if (!mapIframe) return;
         var lat = (contactSec && contactSec.getAttribute('data-lat')) || '';
         var lng = (contactSec && contactSec.getAttribute('data-lng')) || '';
+        var osmBbox = (contactSec && contactSec.getAttribute('data-osm-bbox')) || '';
         if (!lat || !lng) return;
-        var tParam = mode === 'satellite' ? 'h' : 'm';
-        mapIframe.src = 'https://maps.google.com/maps?q=' + lat + ',' + lng + '&t=' + tParam + '&z=17&ie=UTF8&iwloc=A&output=embed';
+        if (mode === 'standard' && osmBbox) {
+          mapIframe.src = 'https://www.openstreetmap.org/export/embed.html?bbox=' + encodeURIComponent(osmBbox) + '&layer=mapnik&marker=' + encodeURIComponent(lat + ',' + lng);
+        } else {
+          var tParam = mode === 'satellite' ? 'h' : 'm';
+          mapIframe.src = 'https://maps.google.com/maps?q=' + lat + ',' + lng + '&t=' + tParam + '&z=17&ie=UTF8&iwloc=A&output=embed';
+        }
         if (btnSat) btnSat.classList.toggle('active', mode === 'satellite');
         if (btnStd) btnStd.classList.toggle('active', mode === 'standard');
       };

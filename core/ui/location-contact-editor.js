@@ -43,13 +43,33 @@ export const LOCATION_PRESETS = [
   }
 ];
 
+export const OFFLINE_LOCATION_CATALOG = [
+  ...LOCATION_PRESETS,
+  { name: 'University of Dhaka & Dhaka City', city: 'Dhaka', country: 'Bangladesh', lat: 23.7339, lng: 90.3929, rawAddress: 'University of Dhaka, Shahbagh, Dhaka 1000, Bangladesh' },
+  { name: 'Rajshahi City Center & Padma Riverfront', city: 'Rajshahi', country: 'Bangladesh', lat: 24.3636, lng: 88.6241, rawAddress: 'Rajshahi 6000, Rajshahi Division, Bangladesh' },
+  { name: 'Chittagong Veterinary & Animal Sciences University (CVASU)', city: 'Chattogram', country: 'Bangladesh', lat: 22.3627, lng: 91.8033, rawAddress: 'Zakir Hossain Rd, Khulshi, Chattogram 4225, Bangladesh' },
+  { name: 'Bangladesh Agricultural University (BAU), Mymensingh', city: 'Mymensingh', country: 'Bangladesh', lat: 24.7244, lng: 90.4368, rawAddress: 'Bangladesh Agricultural University, Mymensingh 2202, Bangladesh' },
+  { name: 'Sylhet Agricultural University (SAU)', city: 'Sylhet', country: 'Bangladesh', lat: 24.9094, lng: 91.9022, rawAddress: 'Tilagor, Sylhet 3100, Bangladesh' },
+  { name: 'University of Cambridge', city: 'Cambridge', country: 'United Kingdom', lat: 52.2053, lng: 0.1132, rawAddress: 'The Old Schools, Trinity Ln, Cambridge CB2 1TN, United Kingdom' },
+  { name: 'Imperial College London & South Kensington', city: 'London', country: 'United Kingdom', lat: 51.4988, lng: -0.1749, rawAddress: 'Exhibition Rd, South Kensington, London SW7 2BX, United Kingdom' },
+  { name: 'National University of Singapore (NUS)', city: 'Singapore', country: 'Singapore', lat: 1.2966, lng: 103.7764, rawAddress: '21 Lower Kent Ridge Rd, Singapore 119077' },
+  { name: 'University of Toronto', city: 'Toronto', country: 'Canada', lat: 43.6629, lng: -79.3957, rawAddress: '27 King\'s College Cir, Toronto, ON M5S 1A1, Canada' },
+  { name: 'Technical University of Munich (TUM)', city: 'Munich', country: 'Germany', lat: 48.1497, lng: 11.5679, rawAddress: 'Arcisstraße 21, 80333 München, Germany' }
+];
+
+function extractCityCountry(address = {}, displayName = '') {
+  const city = address.city || address.town || address.village || address.municipality || address.state_district || address.county || address.state || (displayName ? displayName.split(',')[0].trim() : '');
+  const country = address.country || (displayName && displayName.includes(',') ? displayName.split(',').pop().trim() : '');
+  return { city, country };
+}
+
 export async function searchNominatimLocation(query, options = {}) {
   if (!query || typeof query !== 'string') return [];
   const trimmed = query.trim();
   if (trimmed.length < 2) return [];
 
-  // Free OpenStreetMap Nominatim geocoding endpoint
-  const url = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(trimmed)}&limit=5`;
+  // Free OpenStreetMap Nominatim geocoding endpoint with structured addressdetails
+  const url = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&q=${encodeURIComponent(trimmed)}&limit=6`;
 
   try {
     const fetchFn = options.fetch || globalThis.fetch;
@@ -57,8 +77,7 @@ export async function searchNominatimLocation(query, options = {}) {
 
     const res = await fetchFn(url, {
       headers: {
-        'Accept': 'application/json',
-        'User-Agent': 'ZunDeck/1.0 (mailto:zundeck@example.com)'
+        'Accept': 'application/json'
       },
       signal: options.signal
     });
@@ -68,22 +87,82 @@ export async function searchNominatimLocation(query, options = {}) {
 
     if (!Array.isArray(data)) return [];
 
-    return data.map((item) => ({
-      name: item.display_name,
-      lat: parseFloat(item.lat),
-      lng: parseFloat(item.lon),
-      rawAddress: item.display_name,
-      type: item.type || 'place'
-    }));
+    return data.map((item) => {
+      const parsed = extractCityCountry(item.address, item.display_name);
+      return {
+        name: item.display_name,
+        city: parsed.city,
+        country: parsed.country,
+        lat: parseFloat(item.lat),
+        lng: parseFloat(item.lon),
+        rawAddress: item.display_name,
+        type: item.type || 'place'
+      };
+    });
   } catch (err) {
-    if (options.fallbackMock) {
-      return LOCATION_PRESETS.filter((p) =>
-        p.name.toLowerCase().includes(trimmed.toLowerCase()) ||
-        p.city.toLowerCase().includes(trimmed.toLowerCase()) ||
-        p.country.toLowerCase().includes(trimmed.toLowerCase())
+    if (options.fallbackMock !== false) {
+      const q = trimmed.toLowerCase();
+      return OFFLINE_LOCATION_CATALOG.filter((p) =>
+        p.name.toLowerCase().includes(q) ||
+        p.city.toLowerCase().includes(q) ||
+        p.country.toLowerCase().includes(q) ||
+        p.rawAddress.toLowerCase().includes(q)
       );
     }
     return [];
+  }
+}
+
+export async function reverseNominatimLocation(lat, lng, options = {}) {
+  const numLat = Number(lat);
+  const numLng = Number(lng);
+  if (Number.isNaN(numLat) || Number.isNaN(numLng)) return null;
+
+  const url = `https://nominatim.openstreetmap.org/reverse?format=json&addressdetails=1&lat=${encodeURIComponent(numLat)}&lon=${encodeURIComponent(numLng)}`;
+
+  try {
+    const fetchFn = options.fetch || globalThis.fetch;
+    if (!fetchFn) throw new Error('fetch is not available');
+    const res = await fetchFn(url, {
+      headers: { 'Accept': 'application/json' },
+      signal: options.signal
+    });
+    if (!res.ok) throw new Error(`Reverse geocode error: ${res.status}`);
+    const data = await res.json();
+    const parsed = extractCityCountry(data.address || {}, data.display_name || '');
+    return {
+      lat: numLat,
+      lng: numLng,
+      city: parsed.city,
+      country: parsed.country,
+      rawAddress: data.display_name || `${parsed.city}${parsed.country ? ', ' + parsed.country : ''}`
+    };
+  } catch {
+    let nearest = null;
+    let bestDist = Infinity;
+    for (const preset of OFFLINE_LOCATION_CATALOG) {
+      const d = Math.hypot(preset.lat - numLat, preset.lng - numLng);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = preset;
+      }
+    }
+    if (nearest && bestDist < 0.8) {
+      return {
+        lat: numLat,
+        lng: numLng,
+        city: nearest.city,
+        country: nearest.country,
+        rawAddress: `Near ${nearest.city}, ${nearest.country} (${numLat.toFixed(4)}, ${numLng.toFixed(4)})`
+      };
+    }
+    return {
+      lat: numLat,
+      lng: numLng,
+      city: '',
+      country: '',
+      rawAddress: `Pinned Location (${numLat.toFixed(4)}, ${numLng.toFixed(4)})`
+    };
   }
 }
 
@@ -147,37 +226,39 @@ export function renderLocationContactEditorHtml(profile) {
         <div class="loc-search-row">
           <div class="loc-search-input-wrap">
             <i class="fa-solid fa-magnifying-glass"></i>
-            <input type="text" id="loc-search-input" class="form-input" placeholder="Search University, Medical Center, or City...">
-            <button type="button" class="btn-sm btn-outline" id="btn-search-loc">Search</button>
+            <input type="text" id="loc-search-input" class="form-input" value="${escapeHtml(loc.city || '')}" placeholder="Search University, Lab, or City (press Enter)...">
+            <button type="button" class="btn-sm btn-primary" id="btn-search-loc"><i class="fa-solid fa-magnifying-glass-location"></i> Search</button>
           </div>
+          <div class="loc-results-list" id="loc-results-container" style="display: none;"></div>
           <div class="loc-presets-wrap">
             <span class="preset-label">Quick Presets:</span>
             ${presetsHtml}
           </div>
-          <div class="loc-results-list" id="loc-results-container" style="display: none;"></div>
         </div>
+
+        <div id="loc-pin-map-container" class="loc-pin-map-container"></div>
 
         <div class="loc-fields-grid">
           <div class="form-group">
             <label class="form-label" for="loc-city">City</label>
-            <input type="text" id="loc-city" class="form-input" value="${escapeHtml(loc.city || '')}">
+            <input type="text" id="loc-city" class="form-input" value="${escapeHtml(loc.city || '')}" placeholder="Auto-filled from pin">
           </div>
           <div class="form-group">
             <label class="form-label" for="loc-country">Country</label>
-            <input type="text" id="loc-country" class="form-input" value="${escapeHtml(loc.country || '')}">
+            <input type="text" id="loc-country" class="form-input" value="${escapeHtml(loc.country || '')}" placeholder="Auto-filled from pin">
           </div>
           <div class="form-group">
             <label class="form-label" for="loc-lat">Latitude</label>
-            <input type="number" step="0.0001" id="loc-lat" class="form-input" value="${loc.lat || 0}">
+            <input type="number" step="0.0001" id="loc-lat" class="form-input" value="${typeof loc.lat === 'number' && !Number.isNaN(loc.lat) && (loc.lat !== 0 || loc.lng !== 0) ? loc.lat : ''}" placeholder="Pin map">
           </div>
           <div class="form-group">
             <label class="form-label" for="loc-lng">Longitude</label>
-            <input type="number" step="0.0001" id="loc-lng" class="form-input" value="${loc.lng || 0}">
+            <input type="number" step="0.0001" id="loc-lng" class="form-input" value="${typeof loc.lng === 'number' && !Number.isNaN(loc.lng) && (loc.lat !== 0 || loc.lng !== 0) ? loc.lng : ''}" placeholder="Pin map">
           </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="loc-address">Full Campus / Institution Address</label>
-          <input type="text" id="loc-address" class="form-input" value="${escapeHtml(loc.rawAddress || '')}">
+          <input type="text" id="loc-address" class="form-input" value="${escapeHtml(loc.rawAddress || '')}" placeholder="Auto-filled when you search or drop pin on map">
         </div>
       </div>
 

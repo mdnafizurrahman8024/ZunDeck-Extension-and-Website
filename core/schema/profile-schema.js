@@ -240,7 +240,7 @@ export function cloneDesignWithBlankData(sourceProfile, overrides = {}) {
     identity: {
       fullName: '',
       shortName: '',
-      salutation: 'Hello, I am',
+      salutation: '',
       roleBadge: '',
       institution: '',
       dept: '',

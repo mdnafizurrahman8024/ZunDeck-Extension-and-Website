@@ -306,7 +306,7 @@ function renderCatalog() {
 
 function selectTemplate(templateId) {
   if (studioMode === 'portfolio') {
-    workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId });
+    workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId, syncTemplateTokens: true });
     const tpl = getTemplateById(templateId);
     if (tpl) dom.labelActiveTemplate.textContent = tpl.name;
   } else {
@@ -643,11 +643,16 @@ function initVisualEditor() {
         if (type === 'cv') {
           workspaceStore.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId });
         } else {
-          workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId });
+          workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId, syncTemplateTokens: true });
         }
       },
       onSwitchPreviewMode: (mode) => {
         workspaceStore.dispatch({ type: 'SET_EDITOR_PREVIEW_MODE', mode });
+      },
+      onFocusSection: (secId) => {
+        if (editorLivePreview && workspaceStore.getState().editorPreviewMode !== 'cv') {
+          editorLivePreview.setFocusSection(secId, { immediate: true });
+        }
       },
       onChange: (updatedProfile) => {
         workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updatedProfile, isDemoMode: false });

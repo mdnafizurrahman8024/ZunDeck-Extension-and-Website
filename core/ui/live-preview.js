@@ -26,7 +26,25 @@ export class LivePreviewController {
     this.popoutWindow = null;
     this.renderDebounceTimer = null;
     this.debounceMs = options.debounceMs || 40;
+    this.pendingFocusSection = null;
     this.onRenderComplete = typeof options.onRenderComplete === 'function' ? options.onRenderComplete : () => {};
+  }
+
+  setFocusSection(sectionId, { immediate = true } = {}) {
+    this.pendingFocusSection = sectionId || null;
+    if (immediate && sectionId && this.iframe?.contentDocument) {
+      try {
+        const doc = this.iframe.contentDocument;
+        const el = sectionId === 'home'
+          ? doc.body
+          : (doc.getElementById(sectionId) || (sectionId === 'contact' ? doc.getElementById('location') : null));
+        if (sectionId === 'home') {
+          this.iframe.contentWindow?.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (el && typeof el.scrollIntoView === 'function') {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      } catch {}
+    }
   }
 
   setProfile(profile, options = {}) {
@@ -129,6 +147,37 @@ export class LivePreviewController {
     const html = this.generateHtml();
 
     if (this.iframe) {
+      let prevScrollY = 0;
+      try {
+        prevScrollY = this.iframe.contentWindow?.scrollY || 0;
+      } catch {}
+      const focusTarget = this.pendingFocusSection;
+      if (typeof this.iframe.addEventListener === 'function') {
+        const onLoad = () => {
+          this.iframe.removeEventListener('load', onLoad);
+          try {
+            const win = this.iframe.contentWindow;
+            const doc = this.iframe.contentDocument;
+            if (!win || !doc) return;
+            if (focusTarget) {
+              if (focusTarget === 'home') {
+                win.scrollTo(0, 0);
+              } else {
+                const targetEl = doc.getElementById(focusTarget) || (focusTarget === 'contact' ? doc.getElementById('location') : null);
+                if (targetEl && typeof targetEl.scrollIntoView === 'function') {
+                  targetEl.scrollIntoView({ behavior: 'auto', block: 'start' });
+                } else if (prevScrollY > 0) {
+                  win.scrollTo(0, prevScrollY);
+                }
+              }
+            } else if (prevScrollY > 0) {
+              win.scrollTo(0, prevScrollY);
+            }
+          } catch {}
+        };
+        this.iframe.addEventListener('load', onLoad);
+      }
+      this.pendingFocusSection = null;
       this.iframe.srcdoc = html;
     }
 

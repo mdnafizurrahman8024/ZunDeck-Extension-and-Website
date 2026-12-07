@@ -271,7 +271,7 @@ function initSidepanelVisualEditor() {
         if (type === 'cv') {
           workspaceStore.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId });
         } else {
-          workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId });
+          workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId, syncTemplateTokens: true });
         }
         activeProfile = workspaceStore.getState().profile;
         spLivePreview?.setMode(type);
@@ -288,6 +288,9 @@ function initSidepanelVisualEditor() {
         if (dom.autoSaveLabel) {
           dom.autoSaveLabel.textContent = status === 'saving' ? 'Saving...' : 'Saved locally';
         }
+      },
+      onFocusSection: (secId) => {
+        spLivePreview?.setFocusSection(secId, { immediate: true });
       }
     });
     spVisualEditor.render();
@@ -332,7 +335,7 @@ function renderTemplatesList() {
       if (tplType === 'cv') {
         workspaceStore.dispatch({ type: 'SELECT_CV_TEMPLATE', templateId: id });
       } else {
-        workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId: id });
+        workspaceStore.dispatch({ type: 'SELECT_PORTFOLIO_TEMPLATE', templateId: id, syncTemplateTokens: true });
       }
       const next = workspaceStore.getState();
       activeProfile = next.profile;
