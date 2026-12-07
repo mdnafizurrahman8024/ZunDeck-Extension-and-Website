@@ -698,11 +698,17 @@ export class VibeStudioController {
 
       const engineTag = result.isConversational
         ? 'Reply'
-        : (result.modeUsed === 'ai' ? 'AI Tool Engine' : 'Deterministic Engine');
+        : (result.modeUsed === 'ai'
+          ? `${result.providerUsed || 'AI'}: ${result.modelUsed || 'Live'}`
+          : 'Deterministic Engine');
+
+      const aiFallbackNotice = result.aiError
+        ? ` (Live AI fallback: ${result.aiError})`
+        : '';
 
       this.messages.push({
         role: 'agent',
-        text: `${result.explanation}${autoClonedNotice}`,
+        text: `${result.explanation}${autoClonedNotice}${aiFallbackNotice}`,
         diffSummary: result.hasChanges ? result.diffSummary : null,
         engineTag,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })

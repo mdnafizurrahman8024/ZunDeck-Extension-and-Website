@@ -5,7 +5,7 @@ import {
   getCheckpoints,
   calculateDiffSummary
 } from '../storage/checkpoint-timeline.js';
-import { callAiText, parseJsonFromAiResponse, isAiConfigured } from './byok-client.js';
+import { callAiText, parseJsonFromAiResponse, isAiConfigured, getAiCredentials } from './byok-client.js';
 import { PORTFOLIO_CATALOG } from '../templates/portfolio-catalog.js';
 import { CV_CATALOG } from '../templates/cv-catalog.js';
 import { OFFLINE_LOCATION_CATALOG } from '../ui/location-contact-editor.js';
@@ -214,10 +214,11 @@ TWO STRICT INTERACTION MODES:
 export function repairAndParseAiJson(rawText = '') {
   if (!rawText || typeof rawText !== 'string') return null;
 
-  const direct = parseJsonFromAiResponse(rawText);
+  const cleaned = rawText.replace(/<think>[\s\S]*?<\/think>/gi, '').trim();
+  const direct = parseJsonFromAiResponse(cleaned);
   if (direct && typeof direct === 'object') return direct;
 
-  let candidate = rawText.trim();
+  let candidate = cleaned;
   const block = candidate.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
   if (block) candidate = block[1].trim();
 
@@ -330,7 +331,19 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
   if (toolName === 'patch_profile_data') {
     if (args.identity && typeof args.identity === 'object') {
       const cleanIdentity = sanitizeValue(args.identity);
+      if (typeof cleanIdentity.bioParagraphs === 'string') {
+        cleanIdentity.bioParagraphs = cleanIdentity.bioParagraphs.split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+      } else if (typeof cleanIdentity.bio === 'string' && (!Array.isArray(cleanIdentity.bioParagraphs) || !cleanIdentity.bioParagraphs.length)) {
+        cleanIdentity.bioParagraphs = cleanIdentity.bio.split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+      } else if (typeof cleanIdentity.about === 'string' && (!Array.isArray(cleanIdentity.bioParagraphs) || !cleanIdentity.bioParagraphs.length)) {
+        cleanIdentity.bioParagraphs = cleanIdentity.about.split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+      }
       cloned.identity = { ...(cloned.identity || {}), ...cleanIdentity };
+    } else if (typeof args.bio === 'string' || Array.isArray(args.bioParagraphs) || typeof args.bioParagraphs === 'string') {
+      const rawBio = Array.isArray(args.bioParagraphs)
+        ? args.bioParagraphs
+        : String(args.bioParagraphs || args.bio || '').split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+      cloned.identity = { ...(cloned.identity || {}), bioParagraphs: sanitizeValue(rawBio) };
     }
 
     const pushSanitized = (targetKey, items, idPrefix) => {
@@ -570,6 +583,13 @@ export function calculateBeforeAfterDiff(prevProfile = {}, newProfile = {}) {
   addItem('Full Name', prevProfile.identity?.fullName || '(blank)', newProfile.identity?.fullName || '(blank)');
   addItem('Role Badge', prevProfile.identity?.roleBadge || '(blank)', newProfile.identity?.roleBadge || '(blank)');
   addItem('Tagline', prevProfile.identity?.tagline || '(blank)', newProfile.identity?.tagline || '(blank)');
+  const prevBioText = (prevProfile.identity?.bioParagraphs || []).join(' ');
+  const nextBioText = (newProfile.identity?.bioParagraphs || []).join(' ');
+  if (prevBioText !== nextBioText) {
+    const pLen = (prevProfile.identity?.bioParagraphs || []).length;
+    const nLen = (newProfile.identity?.bioParagraphs || []).length;
+    items.push({ field: 'About Me Bio', before: `${pLen} paragraph(s)`, after: `${nLen} paragraph(s)` });
+  }
 
   const pCfg = prevProfile.displayConfig || {};
   const nCfg = newProfile.displayConfig || {};
@@ -615,9 +635,10 @@ export function calculateBeforeAfterDiff(prevProfile = {}, newProfile = {}) {
 export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
   const prompt = userPrompt.trim().toLowerCase();
 
-  // 1. Conversational Q&A check (skip if structured multi-command [COMMANDS] block is present)
+  // 1. Conversational Q&A check (never trigger on pasted multi-sentence bios or explicit edit commands)
   const isStructuredPrompt = userPrompt.includes('[COMMANDS]') || userPrompt.includes('[DESIGN SPECS]');
-  const isQuestion = !isStructuredPrompt && (
+  const looksLikeBioOrEditPaste = userPrompt.length > 140 || /\b(about\s*me|bio|biography|write|likho|likhte|update|change|add|set)\b/i.test(prompt);
+  const isQuestion = !isStructuredPrompt && !looksLikeBioOrEditPaste && (
     prompt.includes('?') ||
     /^(who|what|where|when|why|how|is|are|do|does|can|could|tell|summarize|explain|who's|whats|how's)\b/i.test(prompt) ||
     /^(কে|কী|কোথায়|কেন|কীভাবে|বলো|জানাও|তুমি কি|আপনি কি)\b/i.test(prompt) ||
@@ -796,6 +817,31 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
     explanationParts.push(`Added education "${addEduMatch[1].trim()}"`);
   }
 
+  // About Me / Biography paragraphs extraction (handles explicit "about me / bio" or pasted first-person profile paragraphs)
+  const hasAboutOrBioHint = /\b(about\s*me|about\s*section|bio|biography|summary|intro)\b/i.test(prompt) || prompt.includes('সম্পর্কে') || prompt.includes('বায়ো');
+  const looksLikeFirstPersonBio = userPrompt.trim().length >= 90 && /\b(I am|My name is|My experience|My research|focus areas include|Beyond academics|I am eager)\b/i.test(userPrompt);
+  if ((hasAboutOrBioHint && userPrompt.trim().length >= 45) || looksLikeFirstPersonBio) {
+    let extractedBio = userPrompt.trim()
+      .replace(/^.*?(?:about\s*me(?:\s*section)?|biography|bio)\s*(?:te\s*likh(?:te|o|un)?|likho|for\s*me|to|as|with|is|:|-)*\s*/i, '')
+      .replace(/^(?:write|update|set|add|put|likho|fill)\s+(?:this\s+)?(?:in\s+|into\s+|to\s+)?(?:my\s+)?(?:about\s*me|bio|biography)\s*[:,-]*\s*/i, '')
+      .trim();
+    if (!extractedBio || extractedBio.length < 30) {
+      extractedBio = userPrompt.trim();
+    }
+    let paragraphs = extractedBio.split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
+    if (paragraphs.length === 1 && extractedBio.length > 360) {
+      const splitIdx = extractedBio.indexOf('Beyond academics');
+      if (splitIdx > 60) {
+        paragraphs = [extractedBio.slice(0, splitIdx).trim(), extractedBio.slice(splitIdx).trim()];
+      }
+    }
+    if (paragraphs.length > 0) {
+      patchArgs.identity = patchArgs.identity || {};
+      patchArgs.identity.bioParagraphs = paragraphs;
+      explanationParts.push(`Updated About Me biography (${paragraphs.length} paragraph${paragraphs.length > 1 ? 's' : ''})`);
+    }
+  }
+
   if (Object.keys(patchArgs).length > 0) {
     actions.push({ tool: 'patch_profile_data', arguments: patchArgs });
   }
@@ -847,41 +893,42 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
     explanationParts.push('High Contrast theme');
   }
 
+  const hasExplicitColorContext = /\b(color|accent|theme|button|gradient|border|tint|palette|সাদা|কালো|রঙ|থিম|বাটন)\b/i.test(prompt) || userPrompt.trim().length < 140;
   const hexMatch = userPrompt.match(/#[0-9a-fA-F]{6}\b/);
   if (hexMatch) {
     themeArgs.accentColor = hexMatch[0].toLowerCase();
     explanationParts.push(`Accent color (${themeArgs.accentColor})`);
-  } else if (prompt.includes('emerald') || prompt.includes('সবুজ')) {
+  } else if (hasExplicitColorContext && (/\b(emerald)\b/i.test(prompt) || prompt.includes('সবুজ'))) {
     themeArgs.accentColor = '#10b981';
     explanationParts.push('Emerald accent (#10b981)');
-  } else if (prompt.includes('teal') || prompt.includes('টিয়াল')) {
+  } else if (hasExplicitColorContext && (/\b(teal)\b/i.test(prompt) || prompt.includes('টিয়াল'))) {
     themeArgs.accentColor = '#0d9488';
     explanationParts.push('Teal accent (#0d9488)');
-  } else if (prompt.includes('amber') || prompt.includes('orange') || prompt.includes('কমলা')) {
+  } else if (hasExplicitColorContext && (/\b(amber|orange)\b/i.test(prompt) || prompt.includes('কমলা'))) {
     themeArgs.accentColor = '#f59e0b';
     explanationParts.push('Amber accent (#f59e0b)');
-  } else if (prompt.includes('blue') || prompt.includes('নীল')) {
+  } else if (hasExplicitColorContext && (/\b(blue)\b/i.test(prompt) || prompt.includes('নীল'))) {
     themeArgs.accentColor = '#3b82f6';
     explanationParts.push('Vibrant Blue accent (#3b82f6)');
-  } else if (prompt.includes('purple') || prompt.includes('violet') || prompt.includes('বেগুনি')) {
+  } else if (hasExplicitColorContext && (/\b(purple|violet)\b/i.test(prompt) || prompt.includes('বেগুনি'))) {
     themeArgs.accentColor = '#8b5cf6';
     explanationParts.push('Violet Purple accent (#8b5cf6)');
-  } else if (prompt.includes('pink') || prompt.includes('rose') || prompt.includes('গোলাপি')) {
+  } else if (hasExplicitColorContext && (/\b(pink|rose)\b/i.test(prompt) || prompt.includes('গোলাপি'))) {
     themeArgs.accentColor = '#ec4899';
     explanationParts.push('Rose Pink accent (#ec4899)');
-  } else if (prompt.includes('gold') || prompt.includes('সোনালি')) {
+  } else if (hasExplicitColorContext && (/\b(gold)\b/i.test(prompt) || prompt.includes('সোনালি'))) {
     themeArgs.accentColor = '#eab308';
     explanationParts.push('Gold accent (#eab308)');
-  } else if (prompt.includes('red') || prompt.includes('crimson') || prompt.includes('লাল')) {
+  } else if (hasExplicitColorContext && (/\b(red|crimson)\b/i.test(prompt) || prompt.includes('লাল'))) {
     themeArgs.accentColor = '#ef4444';
     explanationParts.push('Crimson accent (#ef4444)');
-  } else if (prompt.includes('sky') || prompt.includes('আকাশি')) {
+  } else if (hasExplicitColorContext && (/\b(sky)\b/i.test(prompt) || prompt.includes('আকাশি'))) {
     themeArgs.accentColor = '#0ea5e9';
     explanationParts.push('Sky Blue accent (#0ea5e9)');
-  } else if (prompt.includes('cyan')) {
+  } else if (hasExplicitColorContext && /\b(cyan)\b/i.test(prompt)) {
     themeArgs.accentColor = '#06b6d4';
     explanationParts.push('Cyan accent (#06b6d4)');
-  } else if (prompt.includes('indigo')) {
+  } else if (hasExplicitColorContext && /\b(indigo)\b/i.test(prompt)) {
     themeArgs.accentColor = '#6366f1';
     explanationParts.push('Indigo accent (#6366f1)');
   }
@@ -1055,7 +1102,9 @@ export async function processVibeAgentMessage(userPrompt, activeProfile, options
   }
 
   const configured = await isAiConfigured();
+  const activeCreds = configured && !options.forceOffline ? await getAiCredentials().catch(() => null) : null;
   let aiResponseJson = null;
+  let lastAiError = null;
 
   if (configured && !options.forceOffline) {
     const profileSummary = buildCandidateProfileSummary(activeProfile);
@@ -1066,6 +1115,7 @@ User Inquiry / Command: "${userPrompt}"
 
 Instructions:
 - If this is a question, greeting, or conversational inquiry, answer directly in the user's language and set "mode": "conversational". Do NOT invoke edit tools.
+- If the user asks to write or update "About Me" / bio / background paragraphs, use tool "patch_profile_data" with arguments: { "identity": { "bioParagraphs": ["..."] } }.
 - If this is a workspace edit request, emit schema-validated tool call(s) mapped strictly to the workspace fields above and set "mode": "edit".
 
 Return JSON only:`;
@@ -1080,12 +1130,26 @@ Return JSON only:`;
           temperature: 0.15
         });
         const parsed = repairAndParseAiJson(rawAiText);
-        if (parsed && (parsed.mode || parsed.tool || Array.isArray(parsed.actions))) {
-          aiResponseJson = parsed;
-          break;
+        if (parsed && typeof parsed === 'object') {
+          if (parsed.mode || parsed.tool || Array.isArray(parsed.actions)) {
+            aiResponseJson = parsed;
+            lastAiError = null;
+            break;
+          }
+          if (parsed.identity || parsed.bioParagraphs || parsed.bio || parsed.projects || parsed.education || parsed.publications) {
+            aiResponseJson = {
+              mode: 'edit',
+              explanation: parsed.explanation || 'Updated profile content via AI.',
+              tool: 'patch_profile_data',
+              arguments: parsed
+            };
+            lastAiError = null;
+            break;
+          }
         }
-      } catch {
-        // Retry once on malformed JSON/network blip, then fall back cleanly
+        lastAiError = 'AI returned unparseable non-JSON output.';
+      } catch (err) {
+        lastAiError = err?.message || 'AI request failed.';
       }
     }
   }
@@ -1140,6 +1204,7 @@ Return JSON only:`;
     else if (Array.isArray(a.addPublications) && a.addPublications.length) focusSection = 'publications';
     else if (Array.isArray(a.addProjects) && a.addProjects.length) focusSection = 'projects';
     else if (Array.isArray(a.addEducation) && a.addEducation.length) focusSection = 'education';
+    else if (a.identity?.bioParagraphs || a.bio || a.bioParagraphs) focusSection = 'about';
   }
 
   const primaryTool = actionsToRun.length === 1 ? actionsToRun[0].tool : 'multi_step_vibe_edit';
@@ -1157,6 +1222,9 @@ Return JSON only:`;
     toolUsed: primaryTool,
     actionsCount: actionsToRun.length,
     modeUsed: usedAiModel ? 'ai' : 'deterministic',
+    modelUsed: usedAiModel ? (activeCreds?.model || 'ai') : null,
+    providerUsed: usedAiModel ? (activeCreds?.provider || 'ai') : null,
+    aiError: !usedAiModel ? lastAiError : null,
     focusSection,
     argsUsed: actionsToRun.length === 1 ? (actionsToRun[0].arguments || {}) : actionsToRun,
     explanation: aiResponseJson.explanation || 'Applied requested changes safely.',

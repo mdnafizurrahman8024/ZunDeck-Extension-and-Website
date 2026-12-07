@@ -90,6 +90,9 @@ export async function callFreeProxyChat(options = {}) {
   });
 
   if (!res.ok) {
+    if (model !== 'openrouter/free' && (res.status === 404 || res.status === 429 || res.status >= 500) && !options._retriedAutoFree) {
+      return callFreeProxyChat({ ...options, model: 'openrouter/free', _retriedAutoFree: true });
+    }
     const errText = await res.text().catch(() => '');
     let parsedMessage = '';
     try {

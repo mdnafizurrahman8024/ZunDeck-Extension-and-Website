@@ -456,3 +456,27 @@ test('10. Vibe Coding Executes Real Glow/Negation/Content Edits & Opens Side-by-
   assert.ok(webHtml.includes('id="vibe-preview-iframe"'), 'Web HTML has Vibe live preview iframe');
   assert.ok(webHtml.includes('id="vibe-live-activity-pill"'), 'Web HTML has Vibe live activity badge');
 });
+
+test('11. About Me Biography Extraction, Safe Word-Boundary Colors & Think-Tag JSON Repair', async () => {
+  await clearCheckpoints();
+  const blank = cloneDesignWithBlankData(fallbackData);
+
+  const bioPrompt =
+    'About Me te likho: My experience and focus areas include registered systematic reviews and antimicrobial stewardship evaluating companion animals in Rajshahi. Beyond academics, I participate in wildlife rescue.';
+  const res = await processVibeAgentMessage(bioPrompt, blank, { forceOffline: true });
+
+  assert.strictEqual(res.updatedProfile.displayConfig.themeTokens.primaryColor, '#0d9488', 'Word "registered" must NOT trigger Crimson (#ef4444) accent');
+  assert.ok(Array.isArray(res.updatedProfile.identity.bioParagraphs) && res.updatedProfile.identity.bioParagraphs.length >= 1, 'Populates identity.bioParagraphs');
+  assert.ok(res.updatedProfile.identity.bioParagraphs.join(' ').includes('antimicrobial stewardship'), 'Preserves user bio content cleanly');
+  assert.strictEqual(res.focusSection, 'about', 'Focuses live preview on #about section');
+  assert.ok(res.diffItems.some((d) => d.field === 'About Me Bio'), 'Records About Me Bio diff item');
+
+  const html = renderPortfolioHtml(res.updatedProfile, { isDemoMode: false });
+  assert.ok(html.includes('antimicrobial stewardship'), 'Rendered Portfolio displays updated About Me bio');
+
+  // Verify <think> wrapper JSON repair + string bio normalization in applyVibeTool
+  const parsedThink = repairAndParseAiJson('<think>thinking...</think>```json\n{"mode":"edit","tool":"patch_profile_data","arguments":{"identity":{"bio":"First para.\\n\\nSecond para."}}}\n```');
+  assert.ok(parsedThink && parsedThink.tool === 'patch_profile_data');
+  const patched = applyVibeTool(blank, 'patch_profile_data', parsedThink.arguments);
+  assert.strictEqual(patched.identity.bioParagraphs.length, 2, 'Normalizes string bio into bioParagraphs array');
+});
