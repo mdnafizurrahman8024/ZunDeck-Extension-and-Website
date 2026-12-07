@@ -261,6 +261,16 @@ function initSidepanelVisualEditor() {
       activeCvTemplateId: state.activeCvTemplateId,
       activeCvProfileId: state.activeCvProfileId,
       container: dom.spVisualEditorContainer,
+      onBack: () => {
+        document.querySelector('[data-sp-tab="templates"]')?.click();
+      },
+      onRequestResetDemo: () => {
+        if (!confirm('Reset workspace back to pristine Mother Showcase demo blueprint?')) return;
+        const st = workspaceStore.dispatch({ type: 'RESET_TO_DEMO' });
+        activeProfile = st.profile;
+        spVisualEditor?.setProfile(activeProfile, { isDemoMode: true });
+        spLivePreview?.setProfile(activeProfile, { isDemoMode: true });
+      },
       onRequestCloneToBlank: () => {
         const st = workspaceStore.dispatch({ type: 'CLONE_DESIGN_TO_BLANK', switchToEditor: false });
         activeProfile = st.profile;

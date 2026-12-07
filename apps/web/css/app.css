@@ -2767,6 +2767,33 @@ button, input, select {
   color: var(--text-muted);
 }
 
+.ve-photo-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+}
+
+.ve-thumb-preview {
+  flex-shrink: 0;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-surface);
+  object-fit: cover;
+}
+
+.ve-thumb-avatar {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+}
+
+.ve-thumb-banner {
+  width: 60px;
+  height: 36px;
+  border-radius: 6px;
+}
+
 .loc-pin-map-container {
   width: 100%;
   height: 240px;

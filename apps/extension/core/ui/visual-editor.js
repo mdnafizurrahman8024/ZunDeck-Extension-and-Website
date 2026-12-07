@@ -21,7 +21,7 @@ import { getCvProfiles } from '../engines/cv-profile-manager.js';
 
 const DEFAULT_SECTION_ORDER = [
   'about', 'education', 'updates', 'research', 'projects', 'skills',
-  'publications', 'certifications', 'leadership', 'gallery', 'references', 'contact'
+  'publications', 'certifications', 'leadership', 'gallery', 'references', 'documents', 'contact'
 ];
 
 const CV_TOGGLE_SECTIONS = [
@@ -60,6 +60,8 @@ export class VisualEditorController {
     this.onRequestCloneToBlank = typeof options.onRequestCloneToBlank === 'function' ? options.onRequestCloneToBlank : null;
     this.onSwitchPreviewMode = typeof options.onSwitchPreviewMode === 'function' ? options.onSwitchPreviewMode : null;
     this.onFocusSection = typeof options.onFocusSection === 'function' ? options.onFocusSection : null;
+    this.onBack = typeof options.onBack === 'function' ? options.onBack : null;
+    this.onRequestResetDemo = typeof options.onRequestResetDemo === 'function' ? options.onRequestResetDemo : null;
     this.activeTab = options.activeTab || 'identity';
     this.isDemoMode = typeof options.isDemoMode === 'boolean' ? options.isDemoMode : !this.profile?.meta?.isCustomWorkspace;
     this.activeCvProfileId = options.activeCvProfileId || null;
@@ -67,6 +69,9 @@ export class VisualEditorController {
     this.activeCvTemplateId = options.activeCvTemplateId || this.profile?.displayConfig?.cvTemplateId || 'cv-acad-flagship';
     this._isInternalUpdate = false;
     this._dndDestroyers = [];
+    this._undoStack = [];
+    this._redoStack = [];
+    this._lastUndoCommitAt = 0;
 
     this.autoSave = createAutoSaveController({
       delay: 800,
@@ -140,7 +145,60 @@ export class VisualEditorController {
     }
   }
 
-  notifyChange() {
+  _cloneProfileObj(obj) {
+    try {
+      return JSON.parse(JSON.stringify(obj || {}));
+    } catch {
+      return obj;
+    }
+  }
+
+  recordUndoSnapshot({ force = true } = {}) {
+    if (this.isDemoMode || !this.profile) return;
+    const now = Date.now();
+    if (!force && now - this._lastUndoCommitAt < 650) return;
+    const snapJson = JSON.stringify(this.profile);
+    const prevTop = this._undoStack[this._undoStack.length - 1];
+    if (prevTop && JSON.stringify(prevTop) === snapJson) return;
+    this._undoStack.push(JSON.parse(snapJson));
+    if (this._undoStack.length > 35) this._undoStack.shift();
+    this._redoStack = [];
+    this._lastUndoCommitAt = now;
+  }
+
+  canUndo() {
+    return !this.isDemoMode && this._undoStack.length > 0;
+  }
+
+  canRedo() {
+    return !this.isDemoMode && this._redoStack.length > 0;
+  }
+
+  undo() {
+    if (!this.canUndo()) return false;
+    const current = this._cloneProfileObj(this.profile);
+    const prev = this._undoStack.pop();
+    if (!prev) return false;
+    this._redoStack.push(current);
+    this.profile = prev;
+    this.notifyChange({ skipHistory: true });
+    this.render();
+    return true;
+  }
+
+  redo() {
+    if (!this.canRedo()) return false;
+    const current = this._cloneProfileObj(this.profile);
+    const next = this._redoStack.pop();
+    if (!next) return false;
+    this._undoStack.push(current);
+    this.profile = next;
+    this.notifyChange({ skipHistory: true });
+    this.render();
+    return true;
+  }
+
+  notifyChange(_opts = {}) {
     this.profile.meta = this.profile.meta || {};
     this.profile.meta.lastModified = new Date().toISOString();
     this._isInternalUpdate = true;
@@ -150,6 +208,21 @@ export class VisualEditorController {
       this._isInternalUpdate = false;
     }
     this.autoSave?.markDirty(() => this.profile);
+    this._updateHistoryButtonsUi();
+  }
+
+  _updateHistoryButtonsUi() {
+    if (!this.container) return;
+    const undoBtn = this.container.querySelector('#btn-ve-undo');
+    const redoBtn = this.container.querySelector('#btn-ve-redo');
+    if (undoBtn) {
+      undoBtn.disabled = !this.canUndo();
+      undoBtn.title = this.canUndo() ? `Undo (${this._undoStack.length} available)` : 'Nothing to undo';
+    }
+    if (redoBtn) {
+      redoBtn.disabled = !this.canRedo();
+      redoBtn.title = this.canRedo() ? `Redo (${this._redoStack.length} available)` : 'Nothing to redo';
+    }
   }
 
   _guardDemoEdit() {
@@ -175,7 +248,10 @@ export class VisualEditorController {
     return `
       <div class="visual-editor-root">
         <div class="ve-binding-bar" style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 12px;border-bottom:1px solid var(--border-subtle);background:var(--bg-surface-elevated);font-size:0.74rem;">
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm btn-outline" id="btn-ve-back" title="Back to Studio Gallery &amp; Templates" style="padding:4px 9px;font-size:0.72rem;">
+              <i class="fa-solid fa-arrow-left"></i> Back
+            </button>
             <span class="pill-badge pill-info" id="ve-active-portfolio-badge" title="Active Portfolio Template">
               <i class="fa-solid fa-layer-group"></i> Portfolio: ${escapeHtml(portTpl.name)}
             </span>
@@ -183,15 +259,24 @@ export class VisualEditorController {
               <i class="fa-solid fa-file-invoice"></i> CV: ${escapeHtml(cvTpl.name)}
             </span>
           </div>
-          <div style="display:flex;align-items:center;gap:6px;">
+          <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn-sm btn-outline" id="btn-ve-undo" ${this.canUndo() ? '' : 'disabled'} title="Undo last edit" style="padding:4px 8px;font-size:0.72rem;">
+              <i class="fa-solid fa-rotate-left"></i> Undo
+            </button>
+            <button type="button" class="btn-sm btn-outline" id="btn-ve-redo" ${this.canRedo() ? '' : 'disabled'} title="Redo edit" style="padding:4px 8px;font-size:0.72rem;">
+              <i class="fa-solid fa-rotate-right"></i> Redo
+            </button>
             ${this.isDemoMode ? `
               <button type="button" class="btn-sm btn-primary" id="btn-ve-clone-edit" title="Clone selected template design into your own blank workspace">
                 <i class="fa-solid fa-clone"></i> Use &amp; Edit This Design
               </button>
             ` : `
               <span class="pill-badge" style="background:rgba(16,185,129,0.14);color:#10b981;border:1px solid rgba(16,185,129,0.35);">
-                <i class="fa-solid fa-unlock"></i> Unlocked Blank Workspace
+                <i class="fa-solid fa-unlock"></i> Unlocked
               </span>
+              <button type="button" class="btn-sm btn-outline" id="btn-ve-reset-demo" title="Return to Read-Only Live Demo Blueprint" style="padding:4px 8px;font-size:0.72rem;">
+                <i class="fa-solid fa-house-laptop"></i> Demo
+              </button>
             `}
           </div>
         </div>
@@ -203,8 +288,11 @@ export class VisualEditorController {
           <button type="button" class="ve-tab-btn ${this.activeTab === 'links' ? 'active' : ''}" data-ve-tab="links">
             <i class="fa-solid fa-share-nodes"></i> <span>Links Hub</span>
           </button>
-          <button type="button" class="ve-tab-btn ${this.activeTab === 'publications' ? 'active' : ''}" data-ve-tab="publications">
-            <i class="fa-solid fa-book-journal-whills"></i> <span>Publications &amp; DOI</span>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'updates' ? 'active' : ''}" data-ve-tab="updates">
+            <i class="fa-solid fa-bolt"></i> <span>Updates</span>
+          </button>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'education' ? 'active' : ''}" data-ve-tab="education">
+            <i class="fa-solid fa-graduation-cap"></i> <span>Education</span>
           </button>
           <button type="button" class="ve-tab-btn ${this.activeTab === 'research' ? 'active' : ''}" data-ve-tab="research">
             <i class="fa-solid fa-flask-vial"></i> <span>Research</span>
@@ -212,11 +300,17 @@ export class VisualEditorController {
           <button type="button" class="ve-tab-btn ${this.activeTab === 'projects' ? 'active' : ''}" data-ve-tab="projects">
             <i class="fa-solid fa-laptop-code"></i> <span>Projects</span>
           </button>
-          <button type="button" class="ve-tab-btn ${this.activeTab === 'education' ? 'active' : ''}" data-ve-tab="education">
-            <i class="fa-solid fa-graduation-cap"></i> <span>Education</span>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'skills' ? 'active' : ''}" data-ve-tab="skills">
+            <i class="fa-solid fa-screwdriver-wrench"></i> <span>Skills</span>
+          </button>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'publications' ? 'active' : ''}" data-ve-tab="publications">
+            <i class="fa-solid fa-book-journal-whills"></i> <span>Publications &amp; DOI</span>
           </button>
           <button type="button" class="ve-tab-btn ${this.activeTab === 'certifications' ? 'active' : ''}" data-ve-tab="certifications">
             <i class="fa-solid fa-award"></i> <span>Certificates</span>
+          </button>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'leadership' ? 'active' : ''}" data-ve-tab="leadership">
+            <i class="fa-solid fa-users"></i> <span>Leadership &amp; Refs</span>
           </button>
           <button type="button" class="ve-tab-btn ${this.activeTab === 'media' ? 'active' : ''}" data-ve-tab="media">
             <i class="fa-solid fa-photo-film"></i> <span>Media &amp; Gallery</span>
@@ -248,6 +342,12 @@ export class VisualEditorController {
         return this.renderIdentityPane();
       case 'links':
         return renderLinksEditorHtml(this.profile.links || {}, this.profile.displayConfig?.linksVisibility || {});
+      case 'updates':
+        return this.renderUpdatesPane();
+      case 'skills':
+        return this.renderSkillsPane();
+      case 'leadership':
+        return this.renderLeadershipAndRefsPane();
       case 'publications':
         return this.renderPublicationsPane();
       case 'research':
@@ -275,12 +375,61 @@ export class VisualEditorController {
 
   renderIdentityPane() {
     const id = this.profile.identity || {};
+    const metrics = Array.isArray(this.profile.metrics) ? this.profile.metrics : [];
+    const hobbies = Array.isArray(this.profile.hobbies) ? this.profile.hobbies : [];
+    const statusPills = Array.isArray(id.statusPills) ? id.statusPills : [];
+
+    const metricsHtml = metrics.map((m, idx) => `
+      <div class="ve-item-card" data-drag-item="metrics" data-index="${idx}">
+        <div class="form-grid-4" style="display:grid;grid-template-columns:80px 1fr 1fr 34px;gap:6px;align-items:center;">
+          <input type="text" class="form-input" data-edit-collection="metrics" data-index="${idx}" data-field="value" value="${escapeHtml(m.value || '')}" placeholder="7+">
+          <input type="text" class="form-input" data-edit-collection="metrics" data-index="${idx}" data-field="label" value="${escapeHtml(m.label || '')}" placeholder="Research Studies">
+          <input type="text" class="form-input" data-edit-collection="metrics" data-index="${idx}" data-field="sublabel" value="${escapeHtml(m.sublabel || '')}" placeholder="1 Accepted • 4 Field">
+          <button type="button" class="btn-icon-danger" data-action="delete-metric" data-index="${idx}" title="Delete Metric"><i class="fa-solid fa-trash-can"></i></button>
+        </div>
+      </div>
+    `).join('\n');
+
     return `
       <div class="ve-section-pane">
         <div class="pane-header">
-          <h3>Professional Identity &amp; Bio</h3>
-          <p>Curate your primary academic role, biography paragraphs, and verified presence.</p>
+          <h3>Professional Identity, Photos &amp; KPI Stats</h3>
+          <p>Upload your Avatar &amp; Hero Banner, fill bio details, status pills, hobbies, and headline KPI cards.</p>
         </div>
+
+        <!-- Direct Photo Upload Cards inside Identity -->
+        <div class="form-grid-2" style="margin-bottom:12px;">
+          <div class="editor-subcard" style="margin:0;">
+            <label class="form-label" for="ve-avatar">Profile Avatar Photo</label>
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${id.avatar ? `<img src="${escapeHtml(id.avatar)}" alt="Avatar" class="ve-thumb-preview ve-thumb-avatar" onerror="this.style.display='none'">` : ''}
+              <input type="text" id="ve-avatar" class="form-input" value="${escapeHtml(id.avatar || '')}" placeholder="Paste URL or Upload...">
+            </div>
+            <div class="ve-photo-upload-row">
+              <label class="btn-sm btn-primary" style="cursor:pointer;">
+                <i class="fa-solid fa-upload"></i> Upload Avatar
+                <input type="file" id="ve-id-avatar-file" accept="image/*" style="display:none;">
+              </label>
+              ${id.avatar ? `<button type="button" class="btn-sm btn-outline" id="btn-clear-id-avatar"><i class="fa-solid fa-trash-can"></i> Remove</button>` : ''}
+            </div>
+          </div>
+
+          <div class="editor-subcard" style="margin:0;">
+            <label class="form-label" for="ve-banner">Hero Cover Banner Photo</label>
+            <div style="display:flex;align-items:center;gap:8px;">
+              ${id.banner ? `<img src="${escapeHtml(id.banner)}" alt="Banner" class="ve-thumb-preview ve-thumb-banner" onerror="this.style.display='none'">` : ''}
+              <input type="text" id="ve-banner" class="form-input" value="${escapeHtml(id.banner || '')}" placeholder="Paste URL or Upload...">
+            </div>
+            <div class="ve-photo-upload-row">
+              <label class="btn-sm btn-primary" style="cursor:pointer;">
+                <i class="fa-solid fa-image"></i> Upload Banner
+                <input type="file" id="ve-id-banner-file" accept="image/*" style="display:none;">
+              </label>
+              ${id.banner ? `<button type="button" class="btn-sm btn-outline" id="btn-clear-id-banner"><i class="fa-solid fa-trash-can"></i> Remove</button>` : ''}
+            </div>
+          </div>
+        </div>
+
         <div class="form-grid-2">
           <div class="form-group">
             <label class="form-label" for="ve-fullname">Full Name</label>
@@ -297,31 +446,242 @@ export class VisualEditorController {
             <input type="text" id="ve-rolebadge" class="form-input" value="${escapeHtml(id.roleBadge || '')}" placeholder="e.g. Research Fellow / Software Architect">
           </div>
           <div class="form-group">
+            <label class="form-label" for="ve-institution">Institution / University</label>
+            <input type="text" id="ve-institution" class="form-input" value="${escapeHtml(id.institution || '')}" placeholder="e.g. University of Rajshahi">
+          </div>
+        </div>
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="ve-status-pills">Sidebar Status Pills (comma-separated)</label>
+            <input type="text" id="ve-status-pills" class="form-input" value="${escapeHtml(statusPills.join(', '))}" placeholder="e.g. DVM Student (L-4, S-2), One Health &amp; AMR">
+          </div>
+          <div class="form-group">
             <label class="form-label" for="ve-availability">Availability Status</label>
-            <input type="text" id="ve-availability" class="form-input" value="${escapeHtml(id.availabilityStatus || '')}" placeholder="e.g. Open for Research Collaborations &amp; Graduate Opportunities">
+            <input type="text" id="ve-availability" class="form-input" value="${escapeHtml(id.availabilityStatus || '')}" placeholder="e.g. Open for Research Collaborations">
           </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="ve-tagline">Professional Tagline / Headline</label>
           <input type="text" id="ve-tagline" class="form-input" value="${escapeHtml(id.tagline || '')}" placeholder="e.g. Computational Biologist • Full-Stack Engineer">
         </div>
-        <div class="form-group">
-          <label class="form-label" for="ve-quote">Philosophy Quote</label>
-          <input type="text" id="ve-quote" class="form-input" value="${escapeHtml(id.quote || '')}" placeholder="e.g. Knowledge. Investigation. Practice. Impact.">
+        <div class="form-grid-2">
+          <div class="form-group">
+            <label class="form-label" for="ve-salutation">About Section Greeting</label>
+            <input type="text" id="ve-salutation" class="form-input" value="${escapeHtml(id.salutation || '')}" placeholder="e.g. Hi, This is Alex">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="ve-quote">Philosophy Quote</label>
+            <input type="text" id="ve-quote" class="form-input" value="${escapeHtml(id.quote || '')}" placeholder="e.g. Knowledge. Investigation. Practice. Impact.">
+          </div>
         </div>
         <div class="form-group">
           <label class="form-label" for="ve-bio">Biography Paragraphs (Separate paragraphs with blank lines)</label>
           <textarea id="ve-bio" class="form-textarea" rows="4" placeholder="Write a concise overview of your academic background, research focus, and career milestones...">${escapeHtml((id.bioParagraphs || []).join('\n\n'))}</textarea>
         </div>
-        <div class="form-grid-2">
+        <div class="form-group">
+          <label class="form-label" for="ve-hobbies">Interests &amp; Hobbies Pills (comma-separated)</label>
+          <input type="text" id="ve-hobbies" class="form-input" value="${escapeHtml(hobbies.map((h) => (typeof h === 'string' ? h : (h.label || h.title || ''))).filter(Boolean).join(', '))}" placeholder="e.g. Wildlife Photography, Culinary Art, Rescue Operations">
+        </div>
+        <div class="form-grid-3">
           <div class="form-group">
-            <label class="form-label" for="ve-avatar">Avatar URL or Data URI</label>
-            <input type="text" id="ve-avatar" class="form-input" value="${escapeHtml(id.avatar || '')}" placeholder="https://...">
+            <label class="form-label" for="ve-email-uni">University / Institutional Email</label>
+            <input type="email" id="ve-email-uni" class="form-input" value="${escapeHtml(id.emailUniversity || '')}" placeholder="name@university.edu">
           </div>
           <div class="form-group">
-            <label class="form-label" for="ve-banner">Banner Image URL or Data URI</label>
-            <input type="text" id="ve-banner" class="form-input" value="${escapeHtml(id.banner || '')}" placeholder="https://...">
+            <label class="form-label" for="ve-phone">Phone Number</label>
+            <input type="text" id="ve-phone" class="form-input" value="${escapeHtml(id.phone || '')}" placeholder="+880...">
           </div>
+          <div class="form-group">
+            <label class="form-label" for="ve-whatsapp">WhatsApp URL</label>
+            <input type="text" id="ve-whatsapp" class="form-input" value="${escapeHtml(id.whatsapp || '')}" placeholder="https://wa.me/...">
+          </div>
+        </div>
+
+        <div class="editor-subcard" style="margin-top:12px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <div>
+              <h4 class="subcard-title" style="margin:0;">KPI Highlight Metric Cards (e.g. 7+ Research Studies)</h4>
+              <p class="subcard-sub" style="margin:0;">Appears as crisp clickable metric boxes right below your biography.</p>
+            </div>
+            <button type="button" class="btn-sm btn-primary" id="btn-add-metric"><i class="fa-solid fa-plus"></i> Add KPI Card</button>
+          </div>
+          <div id="metrics-list-container" style="margin-top:8px;">
+            ${metricsHtml || '<p class="empty-hint" style="margin:4px 0;">No KPI metric cards added yet. Click "+ Add KPI Card".</p>'}
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
+  renderUpdatesPane() {
+    const list = Array.isArray(this.profile.updates) ? this.profile.updates : [];
+    const listHtml = list.map((u, idx) => `
+      <div class="ve-item-card" data-drag-item="updates" data-index="${idx}" draggable="true">
+        <div class="ve-item-header">
+          <div class="drag-handle" data-drag-handle="true"><i class="fa-solid fa-grip-vertical"></i></div>
+          <div class="item-title-wrap">
+            <span class="item-title">${escapeHtml(u.title || 'Update Milestone')}</span>
+            <div class="item-meta">
+              <span class="meta-year">${escapeHtml(u.date || '')}</span>
+              ${u.badge ? renderBadgePill(u.badge) : ''}
+            </div>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn-icon-subtle" data-action="move-up" title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
+            <button type="button" class="btn-icon-subtle" data-action="move-down" title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
+            <button type="button" class="btn-icon-danger" data-action="delete-update" data-index="${idx}" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+        <div class="form-grid-2" style="margin-top:8px;">
+          <input type="text" class="form-input" data-edit-collection="updates" data-index="${idx}" data-field="title" value="${escapeHtml(u.title || '')}" placeholder="Milestone / Announcement headline">
+          <div style="display:flex;gap:6px;">
+            <input type="text" class="form-input" data-edit-collection="updates" data-index="${idx}" data-field="date" value="${escapeHtml(u.date || '')}" placeholder="2026">
+            ${renderBadgeSelectHtml('updates', idx, u.badge)}
+          </div>
+          <textarea class="form-textarea" style="grid-column:1 / -1;" rows="2" data-edit-collection="updates" data-index="${idx}" data-field="description" placeholder="Brief update summary...">${escapeHtml(u.description || '')}</textarea>
+        </div>
+      </div>
+    `).join('\n');
+
+    return `
+      <div class="ve-section-pane">
+        <div class="pane-header-with-actions">
+          <div>
+            <h3>Recent Updates &amp; Auto-Moving Ticker</h3>
+            <p>Manage announcements shown inside the scrolling continuous updates ticker.</p>
+          </div>
+          <button type="button" class="btn-sm btn-primary" id="btn-add-update"><i class="fa-solid fa-plus"></i> Add Update</button>
+        </div>
+        <div class="ve-items-list" id="updates-list-container">
+          ${listHtml || '<p class="empty-hint">No updates added yet. Click "+ Add Update" to populate your live scrolling ticker.</p>'}
+        </div>
+      </div>
+    `;
+  }
+
+  renderSkillsPane() {
+    const skills = this.profile.skills && typeof this.profile.skills === 'object' ? this.profile.skills : {};
+    const entries = Object.entries(skills);
+    const catsHtml = entries.map(([catKey, cat]) => {
+      const tiles = Array.isArray(cat?.skills) ? cat.skills : [];
+      const tilesHtml = tiles.map((sk, sIdx) => `
+        <div style="display:grid;grid-template-columns:1fr 1.2fr 32px;gap:6px;margin-top:6px;align-items:center;">
+          <input type="text" class="form-input ve-skill-field" data-skill-cat="${escapeHtml(catKey)}" data-skill-idx="${sIdx}" data-skill-prop="name" value="${escapeHtml(typeof sk === 'string' ? sk : (sk.name || ''))}" placeholder="Skill name (e.g. Python / PCR)">
+          <input type="text" class="form-input ve-skill-field" data-skill-cat="${escapeHtml(catKey)}" data-skill-idx="${sIdx}" data-skill-prop="desc" value="${escapeHtml(typeof sk === 'object' && sk ? (sk.desc || '') : '')}" placeholder="Sub-details (optional)">
+          <button type="button" class="btn-icon-danger" data-action="delete-skill-tile" data-skill-cat="${escapeHtml(catKey)}" data-skill-idx="${sIdx}" title="Remove Skill"><i class="fa-solid fa-trash-can"></i></button>
+        </div>
+      `).join('');
+
+      return `
+        <div class="ve-item-card" data-skill-cat-card="${escapeHtml(catKey)}">
+          <div class="ve-item-header">
+            <div class="item-title-wrap" style="flex:1;">
+              <input type="text" class="form-input ve-skill-cat-title" data-skill-cat="${escapeHtml(catKey)}" value="${escapeHtml(cat?.title || catKey)}" placeholder="Skill Category Title">
+            </div>
+            <div class="item-actions">
+              <button type="button" class="btn-sm btn-outline" data-action="add-skill-tile" data-skill-cat="${escapeHtml(catKey)}"><i class="fa-solid fa-plus"></i> Skill</button>
+              <button type="button" class="btn-icon-danger" data-action="delete-skill-cat" data-skill-cat="${escapeHtml(catKey)}" title="Delete Category"><i class="fa-solid fa-trash-can"></i></button>
+            </div>
+          </div>
+          <div style="margin-top:6px;">
+            ${tilesHtml || '<p class="empty-hint" style="margin:4px 0;">No skills in this category yet. Click "+ Skill".</p>'}
+          </div>
+        </div>
+      `;
+    }).join('\n');
+
+    return `
+      <div class="ve-section-pane">
+        <div class="pane-header-with-actions">
+          <div>
+            <h3>Capabilities &amp; Technical Skills</h3>
+            <p>Organize laboratory diagnostics, technical stacks, software, and research domains.</p>
+          </div>
+          <button type="button" class="btn-sm btn-primary" id="btn-add-skill-cat"><i class="fa-solid fa-plus"></i> Add Category</button>
+        </div>
+        <div class="ve-items-list" id="skills-list-container">
+          ${catsHtml || '<p class="empty-hint">No skill categories yet. Click "+ Add Category".</p>'}
+        </div>
+      </div>
+    `;
+  }
+
+  renderLeadershipAndRefsPane() {
+    const leadership = Array.isArray(this.profile.leadership) ? this.profile.leadership : [];
+    const refs = Array.isArray(this.profile.references) ? this.profile.references : [];
+
+    const leadershipHtml = leadership.map((item, idx) => `
+      <div class="ve-item-card" data-drag-item="leadership" data-index="${idx}" draggable="true">
+        <div class="ve-item-header">
+          <div class="drag-handle" data-drag-handle="true"><i class="fa-solid fa-grip-vertical"></i></div>
+          <div class="item-title-wrap">
+            <span class="item-title">${escapeHtml(item.title || 'Leadership Role')}</span>
+            <div class="item-meta">
+              <span class="meta-inst">${escapeHtml(item.organization || '')}</span>
+              <span class="meta-year">${escapeHtml(item.period || '')}</span>
+            </div>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn-icon-subtle" data-action="move-up" title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
+            <button type="button" class="btn-icon-subtle" data-action="move-down" title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
+            <button type="button" class="btn-icon-danger" data-action="delete-leadership" data-index="${idx}" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+        <div class="form-grid-2" style="margin-top:8px;">
+          <input type="text" class="form-input" data-edit-collection="leadership" data-index="${idx}" data-field="title" value="${escapeHtml(item.title || '')}" placeholder="Role / Position">
+          <input type="text" class="form-input" data-edit-collection="leadership" data-index="${idx}" data-field="organization" value="${escapeHtml(item.organization || '')}" placeholder="Organization / Club">
+          <input type="text" class="form-input" data-edit-collection="leadership" data-index="${idx}" data-field="period" value="${escapeHtml(item.period || '')}" placeholder="Period">
+          ${renderBadgeSelectHtml('leadership', idx, item.badge)}
+          <textarea class="form-textarea" style="grid-column:1 / -1;" rows="2" data-edit-collection="leadership" data-index="${idx}" data-field="description" placeholder="Responsibilities &amp; impact...">${escapeHtml(item.description || '')}</textarea>
+        </div>
+      </div>
+    `).join('\n');
+
+    const refsHtml = refs.map((r, idx) => `
+      <div class="ve-item-card" data-drag-item="references" data-index="${idx}" draggable="true">
+        <div class="ve-item-header">
+          <div class="drag-handle" data-drag-handle="true"><i class="fa-solid fa-grip-vertical"></i></div>
+          <div class="item-title-wrap">
+            <span class="item-title">${escapeHtml(r.name || 'Academic Referee')}</span>
+            <div class="item-meta"><span>${escapeHtml(r.role || '')}</span></div>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn-icon-subtle" data-action="move-up" title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
+            <button type="button" class="btn-icon-subtle" data-action="move-down" title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
+            <button type="button" class="btn-icon-danger" data-action="delete-reference" data-index="${idx}" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+        <div class="form-grid-2" style="margin-top:8px;">
+          <input type="text" class="form-input" data-edit-collection="references" data-index="${idx}" data-field="name" value="${escapeHtml(r.name || '')}" placeholder="Professor / Supervisor Name">
+          <input type="text" class="form-input" data-edit-collection="references" data-index="${idx}" data-field="role" value="${escapeHtml(r.role || '')}" placeholder="Title / Department">
+          <input type="text" class="form-input" data-edit-collection="references" data-index="${idx}" data-field="institution" value="${escapeHtml(r.institution || '')}" placeholder="University / Institution">
+          <input type="text" class="form-input" data-edit-collection="references" data-index="${idx}" data-field="email" value="${escapeHtml(r.email || '')}" placeholder="Email">
+        </div>
+      </div>
+    `).join('\n');
+
+    return `
+      <div class="ve-section-pane">
+        <div class="pane-header-with-actions">
+          <div>
+            <h3>Leadership &amp; Volunteering</h3>
+            <p>Institutional leadership roles, student organizations, and community outreach.</p>
+          </div>
+          <button type="button" class="btn-sm btn-primary" id="btn-add-leadership"><i class="fa-solid fa-plus"></i> Add Role</button>
+        </div>
+        <div class="ve-items-list" id="leadership-list-container" style="margin-bottom:18px;">
+          ${leadershipHtml || '<p class="empty-hint">No leadership roles added yet.</p>'}
+        </div>
+
+        <div class="pane-header-with-actions">
+          <div>
+            <h3>Academic &amp; Professional References</h3>
+            <p>Departmental mentors, principal investigators, and lab directors.</p>
+          </div>
+          <button type="button" class="btn-sm btn-primary" id="btn-add-reference"><i class="fa-solid fa-plus"></i> Add Reference</button>
+        </div>
+        <div class="ve-items-list" id="references-list-container">
+          ${refsHtml || '<p class="empty-hint">No academic references added yet.</p>'}
         </div>
       </div>
     `;
@@ -660,7 +1020,8 @@ export class VisualEditorController {
     const includedCvSecs = Array.isArray(activeCvProf?.includedSections) ? activeCvProf.includedSections : CV_TOGGLE_SECTIONS.map((s) => s.key);
 
     const SECTION_LABELS = {
-      about: { label: 'About & Biography', icon: 'fa-solid fa-user', desc: 'Personal bio, institution and summary' },
+      banner: { label: 'Hero Cover Banner Card', icon: 'fa-solid fa-panorama', desc: 'Top hero banner image with animated perimeter gradient' },
+      about: { label: 'About & Biography', icon: 'fa-solid fa-user', desc: 'Personal bio, institution and KPI stat cards' },
       education: { label: 'Education Timeline', icon: 'fa-solid fa-graduation-cap', desc: 'Degrees, institutions, and clinical milestones' },
       updates: { label: 'Recent Updates (Auto-moving Ticker)', icon: 'fa-solid fa-bullhorn', desc: 'Dynamic continuous scroll feed' },
       research: { label: 'Scientific Research', icon: 'fa-solid fa-flask-vial', desc: 'Protocols, clinical studies, and surveillance' },
@@ -671,7 +1032,9 @@ export class VisualEditorController {
       leadership: { label: 'Leadership & Volunteering', icon: 'fa-solid fa-hand-holding-heart', desc: 'Executive roles, rescue, and social initiatives' },
       gallery: { label: 'Photo Gallery & Field Slideshow', icon: 'fa-solid fa-photo-film', desc: 'Panoramic marquee flow and categorized photos' },
       references: { label: 'Academic References', icon: 'fa-solid fa-user-check', desc: 'Professors, mentors, and lab directors' },
-      contact: { label: 'Location Map & Contact', icon: 'fa-solid fa-map-location-dot', desc: 'Interactive satellite map and direct reachout' }
+      documents: { label: 'Documents, Briefs & Slides', icon: 'fa-solid fa-folder-open', desc: 'Google Drive slides, PDFs & pitch decks' },
+      contact: { label: 'Location Map & Contact', icon: 'fa-solid fa-map-location-dot', desc: 'Interactive pinpoint map and direct reachout' },
+      closingCard: { label: 'Closing Appreciation Card', icon: 'fa-solid fa-sparkles', desc: 'Bottom thank-you banner with animated gradient border' }
     };
 
     const activeSections = currentOrder.filter((s) => SECTION_LABELS[s]);
@@ -902,6 +1265,28 @@ export class VisualEditorController {
                 </select>
               </div>
             </div>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;padding-top:10px;border-top:1px solid var(--border-subtle);">
+              <label class="toggle-pill" style="padding:6px 10px;font-size:0.76rem;">
+                <input type="checkbox" id="chk-hero-border" ${cfg.effects?.heroBorder !== false ? 'checked' : ''}>
+                <span>Hero Banner Animated Gradient Halo</span>
+              </label>
+              <label class="toggle-pill" style="padding:6px 10px;font-size:0.76rem;">
+                <input type="checkbox" id="chk-closing-border" ${cfg.effects?.closingBorder !== false ? 'checked' : ''}>
+                <span>Closing Card Animated Gradient Halo</span>
+              </label>
+              <label class="toggle-pill" style="padding:6px 10px;font-size:0.76rem;">
+                <input type="checkbox" id="chk-show-banner" ${cfg.sectionVisibility?.banner !== false ? 'checked' : ''}>
+                <span>Show Hero Cover Banner</span>
+              </label>
+              <label class="toggle-pill" style="padding:6px 10px;font-size:0.76rem;">
+                <input type="checkbox" id="chk-show-closing" ${cfg.sectionVisibility?.closingCard !== false ? 'checked' : ''}>
+                <span>Show Closing Card</span>
+              </label>
+              <label class="toggle-pill" style="padding:6px 10px;font-size:0.76rem;">
+                <input type="checkbox" id="chk-show-cv-pill" ${cfg.showFloatingCvPill !== false ? 'checked' : ''}>
+                <span>Floating Download CV Pill</span>
+              </label>
+            </div>
           </div>
         </div>
 
@@ -973,10 +1358,11 @@ export class VisualEditorController {
         const field = e.currentTarget.getAttribute('data-field');
         const list = this.profile[collectionKey];
         if (!Array.isArray(list) || !list[idx] || !field) return;
+        this.recordUndoSnapshot({ force: false });
         list[idx][field] = e.currentTarget.value;
         // Keep header preview label in sync without re-rendering DOM and losing focus
         const card = e.currentTarget.closest('.ve-item-card');
-        if (card && (field === 'title' || field === 'degree')) {
+        if (card && (field === 'title' || field === 'degree' || field === 'name')) {
           const titleEl = card.querySelector('.item-title');
           if (titleEl) titleEl.textContent = e.currentTarget.value || 'Untitled';
         }
@@ -989,11 +1375,40 @@ export class VisualEditorController {
     // Move Up / Move Down & Drag-and-Drop
     const listContainer = this.container.querySelector(listContainerSelector);
     if (listContainer) {
+      listContainer.querySelectorAll('[data-action="move-up"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const card = e.currentTarget.closest(`[data-drag-item="${collectionKey}"]`);
+          const idx = parseInt(card?.getAttribute('data-index') ?? e.currentTarget.getAttribute('data-index'), 10);
+          const list = this.profile[collectionKey];
+          if (!Array.isArray(list) || idx <= 0 || idx >= list.length) return;
+          this.recordUndoSnapshot({ force: true });
+          this.profile[collectionKey] = moveItemUp(list, idx);
+          this.notifyChange();
+          this.render();
+        });
+      });
+
+      listContainer.querySelectorAll('[data-action="move-down"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const card = e.currentTarget.closest(`[data-drag-item="${collectionKey}"]`);
+          const idx = parseInt(card?.getAttribute('data-index') ?? e.currentTarget.getAttribute('data-index'), 10);
+          const list = this.profile[collectionKey];
+          if (!Array.isArray(list) || idx < 0 || idx >= list.length - 1) return;
+          this.recordUndoSnapshot({ force: true });
+          this.profile[collectionKey] = moveItemDown(list, idx);
+          this.notifyChange();
+          this.render();
+        });
+      });
+
       const dnd = setupDragAndDrop(listContainer, {
         itemSelector: `[data-drag-item="${collectionKey}"]`,
         onReorder: (_items, fromIndex, toIndex) => {
           if (this._guardDemoEdit()) return;
           if (!Array.isArray(this.profile[collectionKey])) return;
+          this.recordUndoSnapshot({ force: true });
           this.profile[collectionKey] = moveItem(this.profile[collectionKey], fromIndex, toIndex);
           this.notifyChange();
           this.render();
@@ -1005,6 +1420,19 @@ export class VisualEditorController {
 
   bindEvents() {
     if (!this.container) return;
+
+    this.container.querySelector('#btn-ve-back')?.addEventListener('click', () => {
+      this.onBack?.();
+    });
+    this.container.querySelector('#btn-ve-undo')?.addEventListener('click', () => {
+      this.undo();
+    });
+    this.container.querySelector('#btn-ve-redo')?.addEventListener('click', () => {
+      this.redo();
+    });
+    this.container.querySelector('#btn-ve-reset-demo')?.addEventListener('click', () => {
+      this.onRequestResetDemo?.();
+    });
 
     const btnVeClone = this.container.querySelector('#btn-ve-clone-edit');
     btnVeClone?.addEventListener('click', () => {
@@ -1018,6 +1446,9 @@ export class VisualEditorController {
         const sectionMap = {
           identity: 'home',
           links: 'home',
+          updates: 'updates',
+          skills: 'skills',
+          leadership: 'leadership',
           publications: 'publications',
           research: 'research',
           projects: 'projects',
@@ -1040,6 +1471,7 @@ export class VisualEditorController {
       let lastVal = el.value;
       const syncValue = (val) => {
         if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: false });
         lastVal = val;
         setter(val);
         this.notifyChange();
@@ -1065,18 +1497,260 @@ export class VisualEditorController {
       this.profile.identity[field] = val;
     };
 
+    const bindImageUploadInput = (selector, onLoaded) => {
+      this.container.querySelector(selector)?.addEventListener('change', (e) => {
+        if (this._guardDemoEdit()) return;
+        const file = e.target.files?.[0];
+        if (!file || typeof FileReader === 'undefined') return;
+        const reader = new FileReader();
+        reader.onload = (loadEvt) => {
+          this.recordUndoSnapshot({ force: true });
+          onLoaded(loadEvt.target.result);
+          this.notifyChange();
+          this.render();
+        };
+        reader.readAsDataURL(file);
+      });
+    };
+
     if (this.activeTab === 'identity') {
       bindInput('#ve-fullname', (v) => setIdentity('fullName', v));
       bindInput('#ve-shortname', (v) => setIdentity('shortName', v));
       bindInput('#ve-rolebadge', (v) => setIdentity('roleBadge', v));
+      bindInput('#ve-institution', (v) => setIdentity('institution', v));
+      bindInput('#ve-status-pills', (v) => {
+        setIdentity('statusPills', v.split(',').map((s) => s.trim()).filter(Boolean));
+      });
       bindInput('#ve-availability', (v) => setIdentity('availabilityStatus', v));
       bindInput('#ve-tagline', (v) => setIdentity('tagline', v));
+      bindInput('#ve-salutation', (v) => setIdentity('salutation', v));
       bindInput('#ve-quote', (v) => setIdentity('quote', v));
       bindInput('#ve-bio', (v) => {
         setIdentity('bioParagraphs', v.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean));
       });
+      bindInput('#ve-hobbies', (v) => {
+        this.profile.hobbies = v.split(',').map((s) => s.trim()).filter(Boolean);
+      });
+      bindInput('#ve-email-uni', (v) => setIdentity('emailUniversity', v));
+      bindInput('#ve-phone', (v) => setIdentity('phone', v));
+      bindInput('#ve-whatsapp', (v) => setIdentity('whatsapp', v));
       bindInput('#ve-avatar', (v) => setIdentity('avatar', v));
       bindInput('#ve-banner', (v) => setIdentity('banner', v));
+
+      bindImageUploadInput('#ve-id-avatar-file', (dataUrl) => setIdentity('avatar', dataUrl));
+      bindImageUploadInput('#ve-id-banner-file', (dataUrl) => setIdentity('banner', dataUrl));
+
+      this.container.querySelector('#btn-clear-id-avatar')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        setIdentity('avatar', '');
+        this.notifyChange();
+        this.render();
+      });
+      this.container.querySelector('#btn-clear-id-banner')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        setIdentity('banner', '');
+        this.notifyChange();
+        this.render();
+      });
+
+      this._bindCollectionEditors('metrics', '#metrics-list-container');
+      this.container.querySelector('#btn-add-metric')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        this.profile.metrics = this.profile.metrics || [];
+        this.profile.metrics.push({ value: '1+', label: 'New Metric', sublabel: 'Highlight detail', target: '#about' });
+        this.notifyChange();
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-metric"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+          if (idx >= 0 && this.profile.metrics) {
+            this.recordUndoSnapshot({ force: true });
+            this.profile.metrics.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+    }
+
+    if (this.activeTab === 'updates') {
+      this._bindCollectionEditors('updates', '#updates-list-container');
+      this.container.querySelector('#btn-add-update')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        this.profile.updates = this.profile.updates || [];
+        this.profile.updates.unshift({
+          id: `upd-${Date.now()}`,
+          title: 'New Research / Career Update',
+          date: String(new Date().getFullYear()),
+          badge: 'Milestone',
+          description: ''
+        });
+        this.notifyChange();
+        this.onFocusSection?.('updates');
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-update"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+          if (idx >= 0 && this.profile.updates) {
+            this.recordUndoSnapshot({ force: true });
+            this.profile.updates.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+    }
+
+    if (this.activeTab === 'skills') {
+      this.container.querySelector('#btn-add-skill-cat')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        this.profile.skills = this.profile.skills || {};
+        const key = `cat_${Date.now()}`;
+        this.profile.skills[key] = {
+          title: 'New Skill Domain',
+          icon: 'fa-solid fa-layer-group',
+          skills: [{ name: 'Primary Skill', desc: '' }]
+        };
+        this.notifyChange();
+        this.onFocusSection?.('skills');
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-skill-cat"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const cat = e.currentTarget.getAttribute('data-skill-cat');
+          if (this.profile.skills?.[cat]) {
+            this.recordUndoSnapshot({ force: true });
+            delete this.profile.skills[cat];
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+      this.container.querySelectorAll('[data-action="add-skill-tile"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const cat = e.currentTarget.getAttribute('data-skill-cat');
+          if (this.profile.skills?.[cat]) {
+            this.recordUndoSnapshot({ force: true });
+            this.profile.skills[cat].skills = this.profile.skills[cat].skills || [];
+            this.profile.skills[cat].skills.push({ name: 'New Capability', desc: '' });
+            this.notifyChange();
+            this.onFocusSection?.('skills');
+            this.render();
+          }
+        });
+      });
+      this.container.querySelectorAll('[data-action="delete-skill-tile"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const cat = e.currentTarget.getAttribute('data-skill-cat');
+          const idx = parseInt(e.currentTarget.getAttribute('data-skill-idx'), 10);
+          if (this.profile.skills?.[cat]?.skills && idx >= 0) {
+            this.recordUndoSnapshot({ force: true });
+            this.profile.skills[cat].skills.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+      this.container.querySelectorAll('.ve-skill-cat-title').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          if (this._guardDemoEdit()) return;
+          const cat = e.currentTarget.getAttribute('data-skill-cat');
+          if (this.profile.skills?.[cat]) {
+            this.recordUndoSnapshot({ force: false });
+            this.profile.skills[cat].title = e.currentTarget.value;
+            this.notifyChange();
+          }
+        });
+      });
+      this.container.querySelectorAll('.ve-skill-field').forEach((inp) => {
+        inp.addEventListener('input', (e) => {
+          if (this._guardDemoEdit()) return;
+          const cat = e.currentTarget.getAttribute('data-skill-cat');
+          const idx = parseInt(e.currentTarget.getAttribute('data-skill-idx'), 10);
+          const prop = e.currentTarget.getAttribute('data-skill-prop');
+          const list = this.profile.skills?.[cat]?.skills;
+          if (Array.isArray(list) && list[idx] !== undefined && prop) {
+            this.recordUndoSnapshot({ force: false });
+            if (typeof list[idx] === 'string') {
+              list[idx] = { name: list[idx], desc: '' };
+            }
+            list[idx][prop] = e.currentTarget.value;
+            this.notifyChange();
+          }
+        });
+      });
+    }
+
+    if (this.activeTab === 'leadership') {
+      this._bindCollectionEditors('leadership', '#leadership-list-container');
+      this._bindCollectionEditors('references', '#references-list-container');
+      this.container.querySelector('#btn-add-leadership')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        this.profile.leadership = this.profile.leadership || [];
+        this.profile.leadership.unshift({
+          id: `lead-${Date.now()}`,
+          title: 'Executive / Lead Role',
+          organization: '',
+          period: `${new Date().getFullYear()} – Present`,
+          badge: 'Leadership',
+          description: ''
+        });
+        this.notifyChange();
+        this.onFocusSection?.('leadership');
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-leadership"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+          if (idx >= 0 && this.profile.leadership) {
+            this.recordUndoSnapshot({ force: true });
+            this.profile.leadership.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+      this.container.querySelector('#btn-add-reference')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
+        this.profile.references = this.profile.references || [];
+        this.profile.references.unshift({
+          id: `ref-${Date.now()}`,
+          name: 'Dr. Academic Referee',
+          role: 'Professor / Principal Investigator',
+          institution: '',
+          email: ''
+        });
+        this.notifyChange();
+        this.onFocusSection?.('references');
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-reference"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+          if (idx >= 0 && this.profile.references) {
+            this.recordUndoSnapshot({ force: true });
+            this.profile.references.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
     }
 
     if (this.activeTab === 'links') {
@@ -1413,10 +2087,41 @@ export class VisualEditorController {
 
       this.container.querySelector('#ve-motion-marquee')?.addEventListener('change', (e) => {
         if (this._guardDemoEdit()) return;
+        this.recordUndoSnapshot({ force: true });
         this.profile.displayConfig = this.profile.displayConfig || {};
         this.profile.displayConfig.motion = this.profile.displayConfig.motion || {};
         this.profile.displayConfig.motion.marquee = e.target.value;
         this.notifyChange();
+      });
+
+      const bindEffectCheckbox = (sel, updater) => {
+        this.container.querySelector(sel)?.addEventListener('change', (e) => {
+          if (this._guardDemoEdit()) return;
+          this.recordUndoSnapshot({ force: true });
+          this.profile.displayConfig = this.profile.displayConfig || {};
+          updater(Boolean(e.target.checked));
+          this.notifyChange();
+        });
+      };
+
+      bindEffectCheckbox('#chk-hero-border', (checked) => {
+        this.profile.displayConfig.effects = this.profile.displayConfig.effects || {};
+        this.profile.displayConfig.effects.heroBorder = checked;
+      });
+      bindEffectCheckbox('#chk-closing-border', (checked) => {
+        this.profile.displayConfig.effects = this.profile.displayConfig.effects || {};
+        this.profile.displayConfig.effects.closingBorder = checked;
+      });
+      bindEffectCheckbox('#chk-show-banner', (checked) => {
+        this.profile.displayConfig.sectionVisibility = this.profile.displayConfig.sectionVisibility || {};
+        this.profile.displayConfig.sectionVisibility.banner = checked;
+      });
+      bindEffectCheckbox('#chk-show-closing', (checked) => {
+        this.profile.displayConfig.sectionVisibility = this.profile.displayConfig.sectionVisibility || {};
+        this.profile.displayConfig.sectionVisibility.closingCard = checked;
+      });
+      bindEffectCheckbox('#chk-show-cv-pill', (checked) => {
+        this.profile.displayConfig.showFloatingCvPill = checked;
       });
 
       const bindLimit = (selectId, key) => {

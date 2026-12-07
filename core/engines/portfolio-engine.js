@@ -37,6 +37,15 @@ function renderSectionHeader(title, subtitle, iconClass, accentColor = 'var(--pr
   `;
 }
 
+function renderEmptySectionSlot(hintText, tabHint) {
+  return `
+    <div class="empty-template-slot">
+      <div class="empty-slot-msg">${escapeHtml(hintText)}</div>
+      ${tabHint ? `<span class="empty-slot-pill"><i class="fa-solid fa-pen-to-square"></i> Visual Editor &rarr; ${escapeHtml(tabHint)}</span>` : ''}
+    </div>
+  `;
+}
+
 export function renderPortfolioHtml(profile, options = {}) {
   const templateId = options.templateId || profile.displayConfig?.portfolioTemplateId || 'acad-flagship';
   const template = getTemplateById(templateId);
@@ -789,6 +798,32 @@ export function renderPortfolioHtml(profile, options = {}) {
       background: #10b981;
       box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7);
       animation: livePulse 2s infinite;
+    }
+    .empty-template-slot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 16px;
+      border-radius: 10px;
+      border: 1px dashed var(--border-color);
+      background: var(--bg-subtle);
+      color: var(--text-muted);
+      font-size: 0.84rem;
+    }
+    .empty-slot-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 9999px;
+      background: var(--primary-light);
+      color: var(--primary);
+      border: 1px solid rgba(13, 148, 136, 0.28);
+      font-size: 0.74rem;
+      font-weight: 600;
+      white-space: nowrap;
     }
     @keyframes livePulse {
       0% { transform: scale(0.95); box-shadow: 0 0 0 0 rgba(16, 185, 129, 0.7); }
@@ -2557,7 +2592,7 @@ export function renderPortfolioHtml(profile, options = {}) {
         ` : ''}
 
         <!-- 1. Top Cover Banner (Animated Perimeter Gradient) -->
-        ${layout.heroBanner && (identity.banner || isDemoMode || isVisible('banner')) ? `
+        ${(layout.heroBanner || visibility.banner === true) && isVisible('banner') ? `
           <div class="hero-banner-card ${hasHeroBorder ? 'card-perimeter-gradient' : ''}" id="home">
             ${(identity.banner || isDemoMode) ? `
               <img src="${sanitizeUrl(identity.banner || 'assets/Banner.png')}" alt="Cover Banner" class="hero-banner-img" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/Banner.png';"` : `onerror="this.style.display='none';"`}>
@@ -2565,7 +2600,7 @@ export function renderPortfolioHtml(profile, options = {}) {
               <div class="hero-banner-img" style="display:flex;align-items:center;justify-content:center;padding:36px 24px;min-height:140px;background:linear-gradient(135deg, rgba(13,148,136,0.18), rgba(14,165,233,0.14));color:var(--text-primary);text-align:center;">
                 <div>
                   <div style="font-family:var(--font-heading);font-size:1.35rem;font-weight:700;">${escapeHtml(identity.fullName || 'Your Portfolio Banner')}</div>
-                  <div style="font-size:0.85rem;color:var(--text-muted);margin-top:6px;">${escapeHtml(identity.tagline || 'Customize your banner image and tagline in Visual Editor or Vibe Agent')}</div>
+                  <div style="font-size:0.85rem;color:var(--text-muted);margin-top:6px;">${escapeHtml(identity.tagline || 'Upload a banner photo and customize gradient glow in Visual Editor → Identity / Customizer')}</div>
                 </div>
               </div>
             `}
@@ -2613,63 +2648,67 @@ export function renderPortfolioHtml(profile, options = {}) {
                     : `<p style="color:var(--text-muted);">Add your biography, academic focus, and career milestones in the Visual Editor or Vibe Agent.</p>`}
                 </div>
                 ${hobbies.length ? `<div class="hobbies-strip">${hobbiesHtml}</div>` : ''}
-                ${metrics.length ? `<div class="kpi-grid">${metricsHtml}</div>` : ''}
+                ${metrics.length ? `<div class="kpi-grid">${metricsHtml}</div>` : (!isDemoMode ? `
+                  <div class="kpi-grid">
+                    <div class="kpi-metric-card"><div class="kpi-val">&mdash;</div><div class="kpi-lbl">Research / Output</div><div class="kpi-sub">Add KPI metrics in Identity tab</div></div>
+                    <div class="kpi-metric-card"><div class="kpi-val">&mdash;</div><div class="kpi-lbl">Projects &amp; Code</div><div class="kpi-sub">Highlighted metrics row</div></div>
+                  </div>
+                ` : '')}
               </section>` : '',
-            education: isVisible('education') && education.length ? `
+            education: isVisible('education') && (education.length || !isDemoMode) ? `
               <section class="feed-card" id="education">
                 ${renderSectionHeader('Academic Credentials & Education', 'University degree, clinical training, and foundational qualifications', 'fa-solid fa-graduation-cap')}
-                <div class="timeline-list">${educationHtml}</div>
+                ${education.length ? `<div class="timeline-list">${educationHtml}</div>` : renderEmptySectionSlot('No degrees or institutions added yet.', 'Education')}
               </section>` : '',
-            updates: isVisible('updates') && updates.length ? `
+            updates: isVisible('updates') && (updates.length || !isDemoMode) ? `
               <section class="feed-card" id="updates">
                 ${renderSectionHeader('Recent Updates & Milestones', 'Active manuscripts, registered protocols & computational deployments', 'fa-solid fa-bolt', 'var(--accent)')}
-                ${updatesTickerHtml}
+                ${updates.length ? updatesTickerHtml : renderEmptySectionSlot('No live updates added yet for the animated ticker.', 'Updates & Ticker')}
               </section>` : '',
-            research: isVisible('research') && research.length ? `
+            research: isVisible('research') && (research.length || !isDemoMode) ? `
               <section class="feed-card" id="research">
                 ${renderSectionHeader('Research & Scientific Appointments', 'Laboratory triage, field surveillance, and verified evidence findings', 'fa-solid fa-flask-vial')}
-                ${researchHtml}
+                ${research.length ? researchHtml : renderEmptySectionSlot('No research studies or lab appointments added yet.', 'Research')}
               </section>` : '',
-            projects: isVisible('projects') && projects.length ? `
+            projects: isVisible('projects') && (projects.length || !isDemoMode) ? `
               <section class="feed-card" id="projects">
                 ${renderSectionHeader('Projects & Scientific Platforms', 'AI software, healthtech applications, briefs & source code', 'fa-solid fa-laptop-code', 'var(--accent)')}
-                ${projectsHtml}
+                ${projects.length ? projectsHtml : renderEmptySectionSlot('No projects or software platforms added yet.', 'Projects')}
               </section>` : '',
-            skills: isVisible('skills') && skillsHtml ? `
+            skills: isVisible('skills') && (skillsHtml || !isDemoMode) ? `
               <section class="feed-card" id="skills">
                 ${renderSectionHeader('Capabilities & Technical Skills', 'Laboratory diagnostics, field epidemiology, biometrics & programming', 'fa-solid fa-screwdriver-wrench')}
-                ${skillsHtml}
+                ${skillsHtml || renderEmptySectionSlot('No skill categories added yet.', 'Skills & Capabilities')}
               </section>` : '',
-            publications: isVisible('publications') && publications.length ? `
+            publications: isVisible('publications') && (publications.length || !isDemoMode) ? `
               <section class="feed-card" id="publications">
                 ${renderSectionHeader('Publications & Preprints', 'Peer-reviewed articles, registered OSF protocols & conference proceedings', 'fa-solid fa-newspaper')}
-                ${publicationsHtml}
+                ${publications.length ? publicationsHtml : renderEmptySectionSlot('No publications added yet — fetch via DOI or ORCID.', 'Publications & DOI')}
               </section>` : '',
-            certifications: isVisible('certifications') && certifications.length ? `
+            certifications: isVisible('certifications') && (certifications.length || !isDemoMode) ? `
               <section class="feed-card" id="training">
                 ${renderSectionHeader('Training & Professional Certifications', 'WHO ethics, diagnostics, epidemiological modeling & biostatistics', 'fa-solid fa-certificate', 'var(--accent)')}
-                <div class="cert-grid">${certificationsHtml}</div>
+                ${certifications.length ? `<div class="cert-grid">${certificationsHtml}</div>` : renderEmptySectionSlot('No certificates or credentials added yet.', 'Certificates')}
               </section>` : '',
-            leadership: (isVisible('leadership') && leadership.length) || (isVisible('volunteering') && volunteering.length) ? `
+            leadership: ((isVisible('leadership') && (leadership.length || volunteering.length || !isDemoMode)) || (isVisible('volunteering') && volunteering.length)) ? `
               <section class="feed-card" id="leadership">
                 ${renderSectionHeader('Leadership & Impact', 'Institutional leadership and emergency wildlife rescue operations', 'fa-solid fa-users')}
-                ${leadershipHtml}
-                ${volunteeringHtml}
+                ${(leadership.length || volunteering.length) ? `${leadershipHtml}${volunteeringHtml}` : renderEmptySectionSlot('No leadership roles or volunteering added yet.', 'Leadership & Refs')}
               </section>` : '',
-            references: isVisible('references') && references.length ? `
+            references: isVisible('references') && (references.length || !isDemoMode) ? `
               <section class="feed-card" id="references">
                 ${renderSectionHeader('Academic References', 'Departmental mentors, principal investigators, and collaborators', 'fa-solid fa-user-tie')}
-                <div class="ref-grid">${referencesHtml}</div>
+                ${references.length ? `<div class="ref-grid">${referencesHtml}</div>` : renderEmptySectionSlot('No academic references added yet.', 'Leadership & Refs')}
               </section>` : '',
-            documents: isVisible('documents') && documents.length ? `
+            documents: isVisible('documents') && (documents.length || !isDemoMode) ? `
               <section class="feed-card" id="documents">
                 ${renderSectionHeader('Titled Documents, Briefs & Slides', 'Curated presentations, pitch decks, whitepapers & formal reports', 'fa-solid fa-folder-open', 'var(--accent)')}
-                <div class="docs-portfolio-grid">${documentsHtml}</div>
+                ${documents.length ? `<div class="docs-portfolio-grid">${documentsHtml}</div>` : renderEmptySectionSlot('No Drive links or PDFs attached yet.', 'Documents & Slides')}
               </section>` : '',
-            gallery: isVisible('gallery') && gallery.length ? `
+            gallery: isVisible('gallery') && (gallery.length || !isDemoMode) ? `
               <section class="feed-card" id="gallery">
                 ${renderSectionHeader('Photo Gallery & Field Documentation', 'Verified field visits, wildlife rescues, and laboratory bench documentation', 'fa-regular fa-images')}
-                ${galleryHtml}
+                ${gallery.length ? galleryHtml : renderEmptySectionSlot('No gallery photos uploaded yet.', 'Media & Gallery')}
               </section>` : '',
             contact: isVisible('contact') ? `
               <section class="feed-card" id="contact" data-lat="${hasMapCoords ? mapLat : ''}" data-lng="${hasMapCoords ? mapLng : ''}" data-osm-bbox="${escapeHtml(osmBbox)}">
@@ -2764,10 +2803,10 @@ export function renderPortfolioHtml(profile, options = {}) {
         })()}
 
         <!-- 13. Closing Appreciation Card (Animated Perimeter Gradient) -->
-        ${layout.closingCard ? `
+        ${(layout.closingCard || visibility.closingCard === true) && isVisible('closingCard') ? `
         <div class="closing-card ${hasClosingBorder ? 'card-perimeter-gradient' : ''}">
-          <h3 class="closing-card-title">Thank You for Visiting</h3>
-          <p class="closing-card-sub">${escapeHtml(identity.tagline || 'Open to collaborative research, engineering, and scholarly opportunities.')}</p>
+          <h3 class="closing-card-title">${escapeHtml(displayConfig.closingTitle || 'Thank You for Visiting')}</h3>
+          <p class="closing-card-sub">${escapeHtml(displayConfig.closingSubtitle || identity.tagline || 'Open to collaborative research, engineering, and scholarly opportunities.')}</p>
           <div style="font-size: 0.8rem; color: var(--text-muted); font-family: var(--font-mono);">
             ZunDeck &bull; Crafted with Clean Unslop Architecture &bull; ${new Date().getFullYear()}
           </div>

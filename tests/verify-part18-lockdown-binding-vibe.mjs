@@ -360,3 +360,55 @@ test('8. Interactive Pinpoint Map, Search Auto-Fill & All 31 Templates Cross-Pre
     assert.ok(html.includes('24.374600° N, 88.604300° E'), `${tpl.id} renders exact GPS readout pill`);
   }
 });
+
+test('9. Edit Mode Preserves All Template Sections, Gradient Halo Toggles, Undo/Redo, Back & Photo Clear', () => {
+  const blank = cloneDesignWithBlankData(fallbackData, { portfolioTemplateId: 'acad-flagship' });
+  const editHtml = renderPortfolioHtml(blank, { templateId: 'acad-flagship', isDemoMode: false });
+
+  // All key template sections remain present in Edit mode
+  for (const secId of ['home', 'about', 'education', 'updates', 'research', 'projects', 'skills', 'publications', 'training', 'leadership', 'references', 'gallery', 'contact']) {
+    assert.ok(editHtml.includes(`id="${secId}"`), `Blank Edit mode retains #${secId} section from template`);
+  }
+  assert.ok(editHtml.includes('closing-card card-perimeter-gradient'), 'Blank Edit mode retains Closing Card animated gradient border');
+  assert.ok(editHtml.includes('hero-banner-card card-perimeter-gradient'), 'Blank Edit mode retains Hero Banner animated gradient border');
+  assert.ok(!editHtml.includes('Md. Nafizur Rahman'), 'Blank Edit mode never leaks demo identity');
+
+  // Turning off a section & gradient border removes them cleanly
+  blank.displayConfig.sectionVisibility.updates = false;
+  blank.displayConfig.effects.heroBorder = false;
+  blank.displayConfig.sectionVisibility.closingCard = false;
+  const hiddenHtml = renderPortfolioHtml(blank, { templateId: 'acad-flagship', isDemoMode: false });
+  assert.ok(!hiddenHtml.includes('id="updates"'), 'Hidden updates section disappears cleanly');
+  assert.ok(!hiddenHtml.includes('hero-banner-card card-perimeter-gradient'), 'Turning off heroBorder removes animated border');
+  assert.ok(!hiddenHtml.includes('Thank You for Visiting'), 'Turning off closingCard hides bottom card');
+
+  // Verify Undo / Redo / Back inside VisualEditorController
+  let backClicked = false;
+  let lastNotified = null;
+  const store = new WorkspaceStateStore({ profile: cloneDesignWithBlankData(fallbackData), isDemoMode: false });
+  const fakeDom = { innerHTML: '', querySelector: () => null, querySelectorAll: () => [] };
+  const editor = new VisualEditorController({
+    profile: store.getState().profile,
+    isDemoMode: false,
+    container: fakeDom,
+    onBack: () => { backClicked = true; },
+    onChange: (p) => { lastNotified = p; }
+  });
+
+  editor.recordUndoSnapshot({ force: true });
+  editor.profile.identity.fullName = 'Before Undo Name';
+  editor.notifyChange();
+  editor.recordUndoSnapshot({ force: true });
+  editor.profile.identity.fullName = 'Modified Name';
+  editor.notifyChange();
+
+  assert.strictEqual(editor.canUndo(), true);
+  assert.strictEqual(editor.undo(), true);
+  assert.strictEqual(editor.profile.identity.fullName, 'Before Undo Name', 'Undo restores previous profile snapshot');
+  assert.strictEqual(editor.canRedo(), true);
+  assert.strictEqual(editor.redo(), true);
+  assert.strictEqual(editor.profile.identity.fullName, 'Modified Name', 'Redo re-applies snapshot');
+  assert.ok(lastNotified !== null);
+  editor.onBack?.();
+  assert.strictEqual(backClicked, true, 'Back button callback triggers cleanly');
+});

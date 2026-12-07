@@ -638,6 +638,11 @@ function initVisualEditor() {
       activePortfolioTemplateId: state.activePortfolioTemplateId,
       activeCvTemplateId: state.activeCvTemplateId,
       container: dom.visualEditorContainer,
+      onBack: () => {
+        const backMode = workspaceStore.getState().editorPreviewMode === 'cv' ? 'cv' : 'portfolio';
+        switchStudioMode(backMode);
+      },
+      onRequestResetDemo: () => resetToOriginalDemo(),
       onRequestCloneToBlank: () => cloneBlueprintIntoWorkspace({ switchToEditor: true }),
       onSelectTemplate: ({ type, templateId }) => {
         if (type === 'cv') {
