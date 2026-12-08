@@ -480,3 +480,47 @@ test('11. About Me Biography Extraction, Safe Word-Boundary Colors & Think-Tag J
   const patched = applyVibeTool(blank, 'patch_profile_data', parsedThink.arguments);
   assert.strictEqual(patched.identity.bioParagraphs.length, 2, 'Normalizes string bio into bioParagraphs array');
 });
+
+test('12. Agentic Multi-Step Pipeline (Inspect -> Reason -> Apply -> Verify), CRUD Edits & Custom Theme Tokens', async () => {
+  await clearCheckpoints();
+  let profile = cloneDesignWithBlankData(fallbackData);
+  const progressStages = [];
+
+  const res = await processVibeAgentMessage(
+    'Add project Surveillance Hub and change accent color to purple',
+    profile,
+    {
+      forceOffline: true,
+      chatHistory: [{ role: 'user', text: 'Create dark portfolio' }, { role: 'agent', text: 'Created dark portfolio.' }],
+      onProgress: (ev) => progressStages.push(ev.activeStep)
+    }
+  );
+
+  assert.strictEqual(res.verified, true);
+  assert.ok(progressStages.includes('inspect') && progressStages.includes('reason') && progressStages.includes('apply') && progressStages.includes('verify'));
+  assert.strictEqual(res.steps.length, 4);
+  assert.ok(res.steps.every((s) => s.status === 'done'));
+  assert.ok(Array.isArray(res.toolTrace) && res.toolTrace.length >= 2, 'Captures multi-tool execution trace');
+
+  // Verify deep CRUD (updateItem + removeItem) and deep themeTokens (cardRadius, bgBaseDark, closingTitle)
+  let updated = applyVibeTool(res.updatedProfile, 'patch_profile_data', {
+    updateItem: { collection: 'projects', index: 0, fields: { title: 'Surveillance Hub v2' } }
+  });
+  assert.strictEqual(updated.projects[0].title, 'Surveillance Hub v2');
+
+  updated = applyVibeTool(updated, 'update_theme_and_layout', {
+    cardRadius: '24px',
+    bgBaseDark: '#050816',
+    closingTitle: 'Collaborate With Us'
+  });
+
+  const html = renderPortfolioHtml(updated, { isDemoMode: false });
+  assert.ok(html.includes('--card-radius: 24px'), 'Portfolio honors custom cardRadius token');
+  assert.ok(html.includes('--bg-base: #050816'), 'Portfolio honors custom bgBaseDark token');
+  assert.ok(html.includes('Collaborate With Us'), 'Portfolio honors custom closingTitle');
+
+  updated = applyVibeTool(updated, 'patch_profile_data', {
+    removeItem: { collection: 'projects', index: 0 }
+  });
+  assert.strictEqual(updated.projects.length, 0, 'removeItem removes entry cleanly');
+});

@@ -464,14 +464,14 @@ export function renderPortfolioHtml(profile, options = {}) {
       --font-body: ${fontStack || layout.fontBody || "'Inter', sans-serif"};
       --font-mono: ${layout.fontMono || "'JetBrains Mono', monospace"};
 
-      --bg-base: #f8fafc;
-      --bg-card: #ffffff;
+      --bg-base: ${escapeHtml(displayConfig.themeTokens?.bgBaseLight || '#f8fafc')};
+      --bg-card: ${escapeHtml(displayConfig.themeTokens?.bgCardLight || '#ffffff')};
       --bg-subtle: #f1f5f9;
       --border-color: #e2e8f0;
       --text-primary: #0f172a;
       --text-secondary: #334155;
       --text-muted: #64748b;
-      --card-radius: 16px;
+      --card-radius: ${escapeHtml(displayConfig.themeTokens?.cardRadius || '16px')};
       --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
       --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
       --sidebar-width: ${layout.sidebarWidth || '310px'};
@@ -885,8 +885,8 @@ export function renderPortfolioHtml(profile, options = {}) {
     ` : ''}
 
     [data-theme="dark"] {
-      --bg-base: ${layout.bgBaseDark || '#0b131e'};
-      --bg-card: ${layout.bgCardDark || '#111c2a'};
+      --bg-base: ${escapeHtml(displayConfig.themeTokens?.bgBaseDark || layout.bgBaseDark || '#0b131e')};
+      --bg-card: ${escapeHtml(displayConfig.themeTokens?.bgCardDark || layout.bgCardDark || '#111c2a')};
       --bg-subtle: #172436;
       --border-color: rgba(255, 255, 255, 0.08);
       --text-primary: #f8fafc;
@@ -894,6 +894,24 @@ export function renderPortfolioHtml(profile, options = {}) {
       --text-muted: #94a3b8;
       --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.3);
       --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+    }
+    [data-theme="slate"] {
+      --bg-base: #0f172a;
+      --bg-card: #1e293b;
+      --bg-subtle: #334155;
+      --border-color: rgba(148, 163, 184, 0.22);
+      --text-primary: #f8fafc;
+      --text-secondary: #e2e8f0;
+      --text-muted: #94a3b8;
+    }
+    [data-theme="contrast"] {
+      --bg-base: #000000;
+      --bg-card: #09090b;
+      --bg-subtle: #18181b;
+      --border-color: rgba(255, 255, 255, 0.28);
+      --text-primary: #ffffff;
+      --text-secondary: #f4f4f5;
+      --text-muted: #d4d4d8;
     }
 
     *, *::before, *::after {

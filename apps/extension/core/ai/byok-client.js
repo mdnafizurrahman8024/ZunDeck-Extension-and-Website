@@ -645,7 +645,7 @@ export async function testAiConnection(customCreds = null) {
   }
 }
 
-export async function callAiText(prompt, options = {}) {
+export async function callAiChat(chatMessages = [], options = {}) {
   const creds = await getAiCredentials();
   const provider = options.provider || creds.provider || AI_PROVIDERS.GEMINI;
   const apiKey = (options.apiKey || creds.apiKey || '').trim();
@@ -654,6 +654,10 @@ export async function callAiText(prompt, options = {}) {
   const temperature = options.temperature ?? creds.temperature ?? DEFAULT_AI_CONFIG.temperature;
   const maxTokens = options.maxTokens || 2048;
 
+  const normalizedMsgs = (Array.isArray(chatMessages) ? chatMessages : [])
+    .filter((m) => m && m.content)
+    .map((m) => ({ role: m.role === 'assistant' || m.role === 'agent' ? 'assistant' : 'user', content: String(m.content) }));
+
   const isFreeModel = isOpenRouterFreeModel(model);
   const hasUserKey = Boolean(apiKey && apiKey.length > 3);
 
@@ -661,7 +665,7 @@ export async function callAiText(prompt, options = {}) {
     if (isFreeModel) {
       return callFreeProxyChat({
         model,
-        messages: [{ role: 'user', content: prompt }],
+        messages: normalizedMsgs,
         systemInstruction,
         temperature,
         maxTokens
@@ -673,8 +677,12 @@ export async function callAiText(prompt, options = {}) {
   // 1. Google Gemini
   if (provider === AI_PROVIDERS.GEMINI) {
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const contents = normalizedMsgs.map((m) => ({
+      role: m.role === 'assistant' ? 'model' : 'user',
+      parts: [{ text: m.content }]
+    }));
     const bodyPayload = {
-      contents: [{ parts: [{ text: prompt }] }],
+      contents,
       generationConfig: {
         temperature,
         maxOutputTokens: maxTokens
@@ -708,7 +716,7 @@ export async function callAiText(prompt, options = {}) {
       model,
       max_tokens: maxTokens,
       temperature,
-      messages: [{ role: 'user', content: prompt }]
+      messages: normalizedMsgs.map((m) => ({ role: m.role === 'assistant' ? 'assistant' : 'user', content: m.content }))
     };
     if (systemInstruction) reqBody.system = systemInstruction;
 
@@ -738,7 +746,7 @@ export async function callAiText(prompt, options = {}) {
   if (systemInstruction) {
     messages.push({ role: 'system', content: systemInstruction });
   }
-  messages.push({ role: 'user', content: prompt });
+  messages.push(...normalizedMsgs);
 
   const headers = { 'Content-Type': 'application/json' };
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
@@ -765,6 +773,10 @@ export async function callAiText(prompt, options = {}) {
 
   const data = await res.json();
   return data.choices?.[0]?.message?.content || '';
+}
+
+export async function callAiText(prompt, options = {}) {
+  return callAiChat([{ role: 'user', content: prompt }], options);
 }
 
 export async function callAiMultimodal(prompt, mediaParts = [], options = {}) {

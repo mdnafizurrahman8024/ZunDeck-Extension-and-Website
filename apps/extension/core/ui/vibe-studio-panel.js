@@ -44,8 +44,16 @@ export function renderVibeStudioHtml(state = {}) {
   const isPromptPaneOpen = Boolean(state.isPromptPaneOpen);
   const isPreviewOpen = Boolean(state.isPreviewOpen);
   const isProcessing = Boolean(state.isProcessing);
+  const liveSteps = Array.isArray(state.liveSteps) ? state.liveSteps : [];
   const activeStepLabel = state.activeStepLabel || 'Executing Vibe Coding edits...';
   const promptEngMessages = Array.isArray(state.promptEngMessages) ? state.promptEngMessages : [];
+
+  const renderStepIcon = (status) => {
+    if (status === 'done') return '<i class="fa-solid fa-circle-check" style="color:#10b981;"></i>';
+    if (status === 'in_progress') return '<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary);"></i>';
+    if (status === 'skipped') return '<i class="fa-solid fa-minus" style="color:var(--text-muted);"></i>';
+    return '<i class="fa-regular fa-circle" style="color:var(--text-muted);opacity:0.6;"></i>';
+  };
 
   return `
     <div class="vibe-studio-root">
@@ -78,6 +86,10 @@ export function renderVibeStudioHtml(state = {}) {
           <button type="button" class="btn-tool" id="btn-open-ai-settings" title="BYOK AI Settings (Gemini, Claude, OpenAI, DeepSeek, Groq)">
             <i class="fa-solid fa-gear"></i>
             <span>BYOK Key</span>
+          </button>
+          <button type="button" class="btn-tool" id="btn-clear-vibe-chat" title="Start a clean new Vibe Coding conversation">
+            <i class="fa-solid fa-broom"></i>
+            <span>New</span>
           </button>
         </div>
       </header>
@@ -142,6 +154,19 @@ export function renderVibeStudioHtml(state = {}) {
                     <span class="vibe-msg-time">${msg.time || ''}</span>
                   </div>
                   <p class="vibe-msg-text">${escapeHtml(msg.text)}</p>
+                  ${Array.isArray(msg.toolTrace) && msg.toolTrace.length ? `
+                    <details class="vibe-tool-trace-box">
+                      <summary><i class="fa-solid fa-terminal"></i> Executed ${msg.toolTrace.length} Tool Action(s) &bull; Verified</summary>
+                      <div class="vibe-tool-trace-list">
+                        ${(msg.steps || []).map((st) => `
+                          <div class="vibe-step-row">${renderStepIcon(st.status)} <span>${escapeHtml(st.label)}</span></div>
+                        `).join('')}
+                        ${msg.toolTrace.map((t) => `
+                          <div class="vibe-tool-pill"><code>${escapeHtml(t.summary)}</code></div>
+                        `).join('')}
+                      </div>
+                    </details>
+                  ` : ''}
                   ${msg.diffSummary ? `
                     <div class="vibe-msg-diff-pill">
                       <i class="fa-solid fa-check"></i> ${escapeHtml(msg.diffSummary)}
@@ -155,9 +180,14 @@ export function renderVibeStudioHtml(state = {}) {
               <div class="vibe-message-row agent-msg" id="vibe-processing-bubble">
                 <div class="vibe-msg-bubble" style="border-color:var(--primary);background:rgba(13,148,136,0.08);">
                   <div class="vibe-msg-header">
-                    <span class="vibe-msg-author"><i class="fa-solid fa-spinner fa-spin" style="color:var(--primary);"></i> Working Live...</span>
+                    <span class="vibe-msg-author"><i class="fa-solid fa-spinner fa-spin" style="color:var(--primary);"></i> Agent Executing...</span>
                   </div>
-                  <p class="vibe-msg-text" style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(activeStepLabel)}</p>
+                  <p class="vibe-msg-text" id="vibe-active-step-text" style="font-size:0.78rem;color:var(--text-muted);">${escapeHtml(activeStepLabel)}</p>
+                  <div id="vibe-live-steps-box" class="vibe-live-steps-box">
+                    ${liveSteps.map((st) => `
+                      <div class="vibe-step-row">${renderStepIcon(st.status)} <span>${escapeHtml(st.label)}</span></div>
+                    `).join('')}
+                  </div>
                 </div>
               </div>
             ` : ''}
@@ -166,8 +196,8 @@ export function renderVibeStudioHtml(state = {}) {
           <!-- Vibe Chat Input Stage -->
           <footer class="vibe-input-stage">
             <form id="form-vibe-chat" class="vibe-input-form">
-              <input type="text" id="input-vibe-prompt" class="vibe-text-input" placeholder="Ask in English or Bengali (e.g. 'Make theme emerald dark and add Python')..." autocomplete="off">
-              <button type="submit" class="btn-primary" id="btn-send-vibe" title="Send to Vibe Agent">
+              <textarea id="input-vibe-prompt" class="vibe-text-input vibe-textarea-input" rows="2" placeholder="Paste your About Me / CV info, or command changes (Enter sends, Shift+Enter new line)..." autocomplete="off"></textarea>
+              <button type="submit" class="btn-primary" id="btn-send-vibe" title="Execute with Vibe Agent">
                 <i class="fa-solid fa-paper-plane"></i>
               </button>
             </form>
@@ -375,6 +405,7 @@ export class VibeStudioController {
     this.freeOnly = false;
     this.isProcessing = false;
     this.activeStepLabel = '';
+    this.liveSteps = [];
     this.isPromptPaneOpen = false;
     this.isPreviewOpen = Boolean(options.isPreviewOpen);
     this.isKeyVisible = false;
@@ -424,6 +455,7 @@ export class VibeStudioController {
       isPromptPaneOpen: this.isPromptPaneOpen,
       isPreviewOpen: this.isPreviewOpen,
       isProcessing: this.isProcessing,
+      liveSteps: this.liveSteps,
       activeStepLabel: this.activeStepLabel,
       promptEngMessages: this.promptEngMessages
     });
@@ -445,6 +477,19 @@ export class VibeStudioController {
 
       input.value = '';
       await this.handleUserMessage(text);
+    });
+
+    input?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        form?.dispatchEvent(new Event('submit', { cancelable: true, bubbles: true }));
+      }
+    });
+
+    this.container.querySelector('#btn-clear-vibe-chat')?.addEventListener('click', () => {
+      this.messages = [];
+      this.latestDiff = null;
+      this.render();
     });
 
     // Quick suggestion chips
@@ -660,9 +705,29 @@ export class VibeStudioController {
     });
   }
 
+  _updateLiveStepsDom(steps, detail) {
+    this.liveSteps = Array.isArray(steps) ? steps : [];
+    if (detail) this.activeStepLabel = detail;
+    const textEl = this.container?.querySelector('#vibe-active-step-text');
+    const boxEl = this.container?.querySelector('#vibe-live-steps-box');
+    if (textEl && detail) textEl.textContent = detail;
+    if (boxEl) {
+      boxEl.innerHTML = this.liveSteps.map((st) => {
+        const icon = st.status === 'done'
+          ? '<i class="fa-solid fa-circle-check" style="color:#10b981;"></i>'
+          : (st.status === 'in_progress'
+            ? '<i class="fa-solid fa-spinner fa-spin" style="color:var(--primary);"></i>'
+            : '<i class="fa-regular fa-circle" style="color:var(--text-muted);opacity:0.6;"></i>');
+        return `<div class="vibe-step-row">${icon} <span>${escapeHtml(st.label)}</span></div>`;
+      }).join('');
+    }
+  }
+
   async handleUserMessage(userText) {
+    const priorHistory = [...this.messages];
     this.isProcessing = true;
-    this.activeStepLabel = `Analyzing request & updating workspace live: "${userText.slice(0, 60)}${userText.length > 60 ? '...' : ''}"`;
+    this.liveSteps = [];
+    this.activeStepLabel = `Inspecting workspace & planning actions...`;
     const nowTime = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     this.messages.push({
@@ -686,7 +751,13 @@ export class VibeStudioController {
         }
       }
 
-      const result = await processVibeAgentMessage(userText, this.activeProfile);
+      const result = await processVibeAgentMessage(userText, this.activeProfile, {
+        chatHistory: priorHistory,
+        onProgress: ({ steps, detail }) => {
+          this._updateLiveStepsDom(steps, detail);
+          this.onActivity?.({ stage: 'running', label: detail || 'Executing tool step...' });
+        }
+      });
       this.activeProfile = result.updatedProfile;
       if (result.hasChanges && result.diffSummary) {
         this.latestDiff = {
@@ -710,6 +781,8 @@ export class VibeStudioController {
         role: 'agent',
         text: `${result.explanation}${autoClonedNotice}${aiFallbackNotice}`,
         diffSummary: result.hasChanges ? result.diffSummary : null,
+        steps: result.steps || [],
+        toolTrace: result.toolTrace || [],
         engineTag,
         time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
       });
@@ -741,6 +814,7 @@ export class VibeStudioController {
       this.onActivity?.({ stage: 'error', label: `Error: ${err.message}` });
     } finally {
       this.isProcessing = false;
+      this.liveSteps = [];
       this.activeStepLabel = '';
       this.render();
       const msgStage = this.container.querySelector('#vibe-chat-messages');

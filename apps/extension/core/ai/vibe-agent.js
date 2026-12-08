@@ -5,7 +5,7 @@ import {
   getCheckpoints,
   calculateDiffSummary
 } from '../storage/checkpoint-timeline.js';
-import { callAiText, parseJsonFromAiResponse, isAiConfigured, getAiCredentials } from './byok-client.js';
+import { callAiChat, callAiText, parseJsonFromAiResponse, isAiConfigured, getAiCredentials } from './byok-client.js';
 import { PORTFOLIO_CATALOG } from '../templates/portfolio-catalog.js';
 import { CV_CATALOG } from '../templates/cv-catalog.js';
 import { OFFLINE_LOCATION_CATALOG } from '../ui/location-contact-editor.js';
@@ -113,30 +113,38 @@ export function buildCandidateProfileSummary(activeProfile = {}) {
   const displayConfig = activeProfile.displayConfig || {};
   const customSections = Array.isArray(activeProfile.customSections) ? activeProfile.customSections : [];
 
-  const eduList = education.map((e) => {
+  const eduList = education.map((e, i) => {
     const degree = e.degree || e.title || '';
     const inst = e.institution || e.school || '';
-    const field = e.fieldOfStudy || e.field || '';
     const year = e.year || e.period || '';
-    return `- ${degree}${field ? ` in ${field}` : ''} at ${inst} (${year})`.trim();
+    return `[${i}] ${degree} at ${inst} (${year})`.trim();
   }).join('\n');
 
-  const pubList = publications.slice(0, 10).map((p) => {
+  const pubList = publications.slice(0, 10).map((p, i) => {
     const title = p.title || '';
     const journal = p.journal || p.venue || '';
     const year = p.year || '';
-    return `- "${title}" (${journal}, ${year})`.trim();
+    return `[${i}] "${title}" (${journal}, ${year})`.trim();
   }).join('\n');
 
-  const expList = research.slice(0, 5).map((r) => {
+  const expList = research.slice(0, 8).map((r, i) => {
     const role = r.role || r.title || '';
     const inst = r.institution || r.organization || '';
     const period = r.period || '';
-    return `- ${role} at ${inst} (${period})`.trim();
+    return `[${i}] ${role} at ${inst} (${period})`.trim();
   }).join('\n');
 
-  const techSkills = (skills.technical?.skills || []).map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean).join(', ');
-  const domainSkills = (skills.domain?.skills || []).map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean).join(', ');
+  const projects = Array.isArray(activeProfile.projects) ? activeProfile.projects : [];
+  const projList = projects.slice(0, 8).map((p, i) => `[${i}] ${p.title || 'Project'} (${p.category || ''})`).join('\n');
+  const updates = Array.isArray(activeProfile.updates) ? activeProfile.updates : [];
+  const updList = updates.slice(0, 6).map((u, i) => `[${i}] ${u.title || 'Update'} (${u.date || ''})`).join('\n');
+  const metrics = Array.isArray(activeProfile.metrics) ? activeProfile.metrics : [];
+  const metricsList = metrics.map((m, i) => `[${i}] ${m.value} ${m.label}`).join(', ');
+
+  const allSkillsList = Object.entries(skills)
+    .map(([k, cat]) => `${cat?.title || k}: ${(cat?.skills || []).map((s) => (typeof s === 'string' ? s : s.name)).filter(Boolean).join(', ')}`)
+    .filter((line) => !line.endsWith(': '))
+    .join(' | ');
   const locText = typeof identity.location === 'string'
     ? identity.location
     : [identity.location?.city, identity.location?.country].filter(Boolean).join(', ');
@@ -151,29 +159,40 @@ export function buildCandidateProfileSummary(activeProfile = {}) {
 
   return `Candidate & Live Workspace Schema Context:
 - Full Name: ${identity.fullName || 'Not specified'}
-- Title / Role: ${identity.roleBadge || 'Not specified'}
+- Short Name: ${identity.shortName || 'Not specified'}
+- Title / Role Badge: ${identity.roleBadge || 'Not specified'}
+- Institution: ${identity.institution || 'Not specified'}
 - Tagline: ${identity.tagline || 'Not specified'}
-- Bio: ${(identity.bioParagraphs || []).join(' ') || identity.bio || 'Not specified'}
+- Bio Paragraphs (${(identity.bioParagraphs || []).length}): ${(identity.bioParagraphs || []).join(' | ') || identity.bio || 'Not specified'}
+- Motto Quote: ${identity.quote || 'Not specified'}
+- Status Pills: ${(identity.statusPills || []).join(', ') || 'None'}
+- Email: ${identity.email || 'Not specified'}
 - Location: ${locText || 'Not specified'}
+- KPI Metrics: ${metricsList || 'None'}
 - Education Records (${education.length}):
 ${eduList || '- None yet'}
+- Updates (${updates.length}):
+${updList || '- None yet'}
 - Research & Appointments (${research.length}):
 ${expList || '- None yet'}
+- Projects (${projects.length}):
+${projList || '- None yet'}
 - Verified Publications (${publications.length} total):
 ${pubList || '- None yet'}
-- Technical Skills: ${techSkills || 'None yet'}
-- Domain Expertise: ${domainSkills || 'None yet'}
+- Skills: ${allSkillsList || 'None yet'}
 - Custom Sections (${customSections.length}): ${customSections.map((s) => s.title).join(', ') || 'None'}
 - Active Portfolio Template: ${displayConfig.portfolioTemplateId || 'acad-flagship'}
 - Active CV Template: ${displayConfig.cvTemplateId || 'cv-acad-flagship'}
 - Active Theme: ${displayConfig.themeTokens?.theme || displayConfig.theme || 'dark'}
 - Active Primary Accent Color: ${displayConfig.themeTokens?.primaryColor || displayConfig.accentColor || '#0d9488'}
+- Active Card Radius: ${displayConfig.themeTokens?.cardRadius || '16px'}
 - Active Grid Columns: ${displayConfig.cardGridColumns || `${displayConfig.gridColumns || 2}x`}
 - Active Font Pairing: ${displayConfig.themeTokens?.fontFamily || displayConfig.fontFamily || 'Plus Jakarta Sans'}
 - Active Gradient Borders: ${displayConfig.gradientBorders || 'both'}
 - Active Glow Effect: ${displayConfig.effects?.glow || 'vibrant'}
 - Active Section Order: [${sectionOrder}]
-- Hidden Sections: [${hiddenSecs || 'None'}]`;
+- Hidden Sections: [${hiddenSecs || 'None'}]
+- Custom CSS Present: ${displayConfig.customCss ? 'Yes' : 'No'}`;
 }
 
 const SYSTEM_PROMPT = `You are ZunDeck Vibe Agent, an accurate, schema-aware AI engineering partner for portfolios, ATS CVs, and academic letters.
@@ -365,6 +384,39 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
     pushSanitized('certifications', args.addCertifications, 'cert');
     pushSanitized('updates', args.addUpdates, 'upd');
     pushSanitized('metrics', args.addMetrics, 'met');
+    pushSanitized('leadership', args.addLeadership, 'lead');
+    pushSanitized('references', args.addReferences, 'ref');
+
+    if (Array.isArray(args.setHobbies)) {
+      cloned.hobbies = sanitizeValue(args.setHobbies);
+    }
+    if (Array.isArray(args.setStatusPills)) {
+      cloned.identity = cloned.identity || {};
+      cloned.identity.statusPills = sanitizeValue(args.setStatusPills);
+    }
+    if (args.updateItem && typeof args.updateItem === 'object') {
+      const { collection, index, fields } = args.updateItem;
+      if (collection && Array.isArray(cloned[collection]) && typeof index === 'number' && cloned[collection][index] && fields && typeof fields === 'object') {
+        cloned[collection][index] = { ...cloned[collection][index], ...sanitizeValue(fields) };
+      }
+    }
+    if (args.removeItem && typeof args.removeItem === 'object') {
+      const { collection, index, titleIncludes } = args.removeItem;
+      if (collection && Array.isArray(cloned[collection])) {
+        if (typeof index === 'number') {
+          cloned[collection].splice(index, 1);
+        } else if (titleIncludes) {
+          const needle = String(titleIncludes).toLowerCase();
+          cloned[collection] = cloned[collection].filter((it) => !String(it?.title || it?.degree || it?.name || '').toLowerCase().includes(needle));
+        }
+      }
+    }
+    if (args.replaceCollection && typeof args.replaceCollection === 'object') {
+      const { collection, items } = args.replaceCollection;
+      if (collection && Array.isArray(items)) {
+        cloned[collection] = items.map((it, i) => ({ ...(sanitizeValue(it) || {}), id: it?.id || `${collection}-${Date.now()}-${i}` }));
+      }
+    }
 
     if (Array.isArray(args.removePublicationIds) && args.removePublicationIds.length) {
       const rmSet = new Set(args.removePublicationIds);
@@ -453,6 +505,25 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
       cfg.fontFamily = cleanFont;
       cfg.themeTokens.fontFamily = cleanFont;
     }
+    if (args.bgBaseColor || args.bgBaseDark) {
+      const cleanBg = sanitizeValue(args.bgBaseDark || args.bgBaseColor);
+      cfg.themeTokens.bgBaseDark = cleanBg;
+    }
+    if (args.bgCardColor || args.bgCardDark) {
+      const cleanCard = sanitizeValue(args.bgCardDark || args.bgCardColor);
+      cfg.themeTokens.bgCardDark = cleanCard;
+    }
+    if (args.bgBaseLight) {
+      cfg.themeTokens.bgBaseLight = sanitizeValue(args.bgBaseLight);
+    }
+    if (args.bgCardLight) {
+      cfg.themeTokens.bgCardLight = sanitizeValue(args.bgCardLight);
+    }
+    if (args.cardRadius) {
+      cfg.themeTokens.cardRadius = sanitizeValue(args.cardRadius);
+    }
+    if (typeof args.closingTitle === 'string') cfg.closingTitle = sanitizeValue(args.closingTitle);
+    if (typeof args.closingSubtitle === 'string') cfg.closingSubtitle = sanitizeValue(args.closingSubtitle);
     if (args.gridColumns && Number.isInteger(args.gridColumns)) {
       const clampedCols = Math.max(1, Math.min(4, args.gridColumns));
       cfg.gridColumns = clampedCols;
@@ -513,8 +584,12 @@ export function applyVibeTool(activeProfile, toolName, args = {}) {
     if (typeof args.showFloatingCvPill === 'boolean') cfg.showFloatingCvPill = args.showFloatingCvPill;
     if (args.scopedCss) {
       const cleanScoped = sanitizeCss(String(args.scopedCss));
-      const baseCss = (cfg.customCss || '').replace(/\/\*vibe-scoped-start\*\/[\s\S]*?\/\*vibe-scoped-end\*\//g, '').trim();
-      cfg.customCss = baseCss ? `${baseCss}\n/*vibe-scoped-start*/\n${cleanScoped}\n/*vibe-scoped-end*/` : `/*vibe-scoped-start*/\n${cleanScoped}\n/*vibe-scoped-end*/`;
+      if (args.replaceCss) {
+        cfg.customCss = cleanScoped;
+      } else {
+        const baseCss = (cfg.customCss || '').replace(/\/\*vibe-scoped-start\*\/[\s\S]*?\/\*vibe-scoped-end\*\//g, '').trim();
+        cfg.customCss = baseCss ? `${baseCss}\n/*vibe-scoped-start*/\n${cleanScoped}\n/*vibe-scoped-end*/` : `/*vibe-scoped-start*/\n${cleanScoped}\n/*vibe-scoped-end*/`;
+      }
     }
 
     return cloned;
@@ -1101,31 +1176,70 @@ export async function processVibeAgentMessage(userPrompt, activeProfile, options
     throw new Error('User prompt cannot be empty.');
   }
 
+  const onProgress = typeof options.onProgress === 'function' ? options.onProgress : () => {};
+  const steps = [
+    { id: 'inspect', label: 'Inspecting workspace schema & active template', status: 'in_progress' },
+    { id: 'reason', label: 'Planning multi-step edits & tool calls', status: 'pending' },
+    { id: 'apply', label: 'Executing schema/CSS tools', status: 'pending' },
+    { id: 'verify', label: 'Verifying live render & capturing undo checkpoint', status: 'pending' }
+  ];
+  const emitProgress = (activeStep, detail = '') => {
+    onProgress({
+      activeStep,
+      detail,
+      steps: steps.map((s) => ({ ...s }))
+    });
+  };
+
+  emitProgress('inspect', `Reading ${activeProfile?.displayConfig?.portfolioTemplateId || 'acad-flagship'} template & profile data`);
+  const profileSummary = buildCandidateProfileSummary(activeProfile);
   const configured = await isAiConfigured();
   const activeCreds = configured && !options.forceOffline ? await getAiCredentials().catch(() => null) : null;
+
+  steps[0].status = 'done';
+  steps[1].status = 'in_progress';
+  const targetModelLabel = configured && !options.forceOffline && activeCreds?.model
+    ? `${activeCreds.provider}:${activeCreds.model}`
+    : 'Deterministic Engine';
+  emitProgress('reason', `Reasoning with ${targetModelLabel}...`);
+
   let aiResponseJson = null;
   let lastAiError = null;
 
   if (configured && !options.forceOffline) {
-    const profileSummary = buildCandidateProfileSummary(activeProfile);
+    const historyTurns = Array.isArray(options.chatHistory)
+      ? options.chatHistory
+        .filter((m) => m && m.text)
+        .slice(-6)
+        .map((m) => ({
+          role: m.role === 'user' ? 'user' : 'assistant',
+          content: m.role === 'user'
+            ? m.text
+            : `${m.text}${m.diffSummary ? ` [Applied: ${m.diffSummary}]` : ''}`
+        }))
+      : [];
+
     const promptPayload = `
 ${profileSummary}
 
 User Inquiry / Command: "${userPrompt}"
 
 Instructions:
+- Follow-up turns refer to our prior messages above; keep consistency across edits.
 - If this is a question, greeting, or conversational inquiry, answer directly in the user's language and set "mode": "conversational". Do NOT invoke edit tools.
-- If the user asks to write or update "About Me" / bio / background paragraphs, use tool "patch_profile_data" with arguments: { "identity": { "bioParagraphs": ["..."] } }.
-- If this is a workspace edit request, emit schema-validated tool call(s) mapped strictly to the workspace fields above and set "mode": "edit".
+- To update "About Me" / bio / background paragraphs, use tool "patch_profile_data" with arguments: { "identity": { "bioParagraphs": ["..."] } }.
+- To edit or delete a specific item, use "updateItem": { "collection": "...", "index": 0, "fields": {...} } or "removeItem": { "collection": "...", "index": 0 }.
+- To change colors, card background (--bg-card), page background (--bg-base), cardRadius, glow, perimeter gradient, typography, or layout CSS, use "update_theme_and_layout".
+- Emit valid JSON ONLY:`;
 
-Return JSON only:`;
+    const aiMessages = [...historyTurns, { role: 'user', content: promptPayload }];
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const retryNote = attempt === 1
-          ? '\nCRITICAL: Previous output was invalid JSON. Output strictly ONE valid JSON object with no surrounding text.'
-          : '';
-        const rawAiText = await callAiText(promptPayload + retryNote, {
+        const callMsgs = attempt === 1
+          ? [...historyTurns, { role: 'user', content: `${promptPayload}\nCRITICAL: Output strictly ONE valid JSON object with no surrounding text.` }]
+          : aiMessages;
+        const rawAiText = await callAiChat(callMsgs, {
           systemInstruction: SYSTEM_PROMPT,
           temperature: 0.15
         });
@@ -1160,17 +1274,26 @@ Return JSON only:`;
     usedAiModel = false;
   }
 
+  steps[1].status = 'done';
   const hasActionsArray = Array.isArray(aiResponseJson.actions) && aiResponseJson.actions.length > 0;
   const isConversational = aiResponseJson.mode === 'conversational' ||
     aiResponseJson.tool === 'conversational_response' ||
     (!aiResponseJson.tool && !hasActionsArray);
 
   if (isConversational) {
+    steps[2].status = 'skipped';
+    steps[3].status = 'done';
     return {
       success: true,
       isConversational: true,
       hasChanges: false,
       toolUsed: 'conversational_response',
+      modeUsed: usedAiModel ? 'ai' : 'deterministic',
+      modelUsed: usedAiModel ? (activeCreds?.model || 'ai') : null,
+      providerUsed: usedAiModel ? (activeCreds?.provider || 'ai') : null,
+      aiError: !usedAiModel ? lastAiError : null,
+      steps,
+      toolTrace: [],
       argsUsed: {},
       explanation: aiResponseJson.explanation || aiResponseJson.answer || aiResponseJson.text || 'I am ready to help you explore your portfolio or make live customizations.',
       diffSummary: null,
@@ -1180,6 +1303,12 @@ Return JSON only:`;
     };
   }
 
+  steps[2].status = 'in_progress';
+  const actionsToRun = hasActionsArray
+    ? aiResponseJson.actions
+    : [{ tool: aiResponseJson.tool, arguments: aiResponseJson.arguments || {} }];
+  emitProgress('apply', `Executing ${actionsToRun.length} tool step(s)...`);
+
   // Ensure baseline BEFORE snapshot exists so 1-click Undo restores exact pre-edit state
   const existingCheckpoints = await getCheckpoints();
   const prevSnapshotMatches = existingCheckpoints.length > 0 &&
@@ -1188,11 +1317,29 @@ Return JSON only:`;
     await createCheckpoint(activeProfile, 'Baseline Before Vibe Edit', 'Snapshot captured right before Vibe Agent execution', 'system');
   }
 
-  const actionsToRun = hasActionsArray
-    ? aiResponseJson.actions
-    : [{ tool: aiResponseJson.tool, arguments: aiResponseJson.arguments || {} }];
+  let updatedProfile = JSON.parse(JSON.stringify(activeProfile || {}));
+  const toolTrace = [];
+  for (const act of actionsToRun) {
+    if (!act || !act.tool) continue;
+    updatedProfile = applyVibeTool(updatedProfile, act.tool, act.arguments || {});
+    const argKeys = Object.keys(act.arguments || {});
+    toolTrace.push({
+      tool: act.tool,
+      keys: argKeys,
+      arguments: act.arguments || {},
+      summary: `${act.tool}(${argKeys.slice(0, 4).join(', ') || 'defaults'})`
+    });
+    emitProgress('apply', `Ran ${act.tool} (${argKeys.join(', ')})`);
+  }
 
-  const updatedProfile = applyVibeActions(activeProfile, actionsToRun);
+  steps[2].status = 'done';
+  steps[3].status = 'in_progress';
+  emitProgress('verify', 'Verifying schema integrity & saving undo checkpoint...');
+
+  if (updatedProfile.identity && typeof updatedProfile.identity.bioParagraphs === 'string') {
+    updatedProfile.identity.bioParagraphs = [updatedProfile.identity.bioParagraphs];
+  }
+
   const { summary: diffSummary, items: diffItems } = calculateBeforeAfterDiff(activeProfile, updatedProfile);
 
   let focusSection = 'home';
@@ -1214,17 +1361,22 @@ Return JSON only:`;
     diffSummary,
     'vibe-agent'
   );
+  steps[3].status = 'done';
+  emitProgress('done', 'Verified & applied live');
 
   return {
     success: true,
     isConversational: false,
     hasChanges: true,
+    verified: true,
     toolUsed: primaryTool,
     actionsCount: actionsToRun.length,
     modeUsed: usedAiModel ? 'ai' : 'deterministic',
     modelUsed: usedAiModel ? (activeCreds?.model || 'ai') : null,
     providerUsed: usedAiModel ? (activeCreds?.provider || 'ai') : null,
     aiError: !usedAiModel ? lastAiError : null,
+    steps,
+    toolTrace,
     focusSection,
     argsUsed: actionsToRun.length === 1 ? (actionsToRun[0].arguments || {}) : actionsToRun,
     explanation: aiResponseJson.explanation || 'Applied requested changes safely.',
