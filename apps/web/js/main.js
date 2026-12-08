@@ -1544,15 +1544,29 @@ function applyTheme(pref) {
     });
   }
 
-  // Seamless in-place theme toggle on iframe without reloading srcdoc
-  try {
-    const iframeDoc = dom.previewIframe?.contentDocument;
-    if (iframeDoc && iframeDoc.documentElement) {
-      iframeDoc.documentElement.setAttribute('data-theme', effectiveTheme);
-    } else {
-      updatePreview();
-    }
-  } catch {
+  // Sync theme state to workspace store + all live preview iframes (main, visual editor, vibe live preview)
+  const storeState = workspaceStore.getState();
+  if (storeState.activeTheme !== effectiveTheme || storeState.profile?.displayConfig?.themeTokens?.theme !== effectiveTheme) {
+    workspaceStore.dispatch({ type: 'SET_THEME', theme: effectiveTheme });
+  }
+
+  let updatedMain = false;
+  [
+    dom.previewIframe,
+    document.getElementById('editor-preview-iframe'),
+    document.getElementById('vibe-preview-iframe')
+  ].forEach((iframeEl, idx) => {
+    if (!iframeEl) return;
+    try {
+      const iframeDoc = iframeEl.contentDocument;
+      if (iframeDoc && iframeDoc.documentElement) {
+        iframeDoc.documentElement.setAttribute('data-theme', effectiveTheme);
+        if (idx === 0) updatedMain = true;
+      }
+    } catch {}
+  });
+
+  if (!updatedMain && dom.previewIframe) {
     updatePreview();
   }
 }
@@ -2323,15 +2337,19 @@ function bindWorkspaceStore() {
         editorLivePreview.theme = state.activeTheme;
         editorLivePreview.isDemoMode = state.isDemoMode;
         editorLivePreview.setProfile(state.profile, { isDemoMode: state.isDemoMode });
-        if (action.type === 'UPDATE_PROFILE' && studioMode === 'editor') {
+        if ((action.type === 'UPDATE_PROFILE' || action.type === 'SET_THEME') && studioMode === 'editor') {
           editorLivePreview.updateNow();
         }
       }
       if (webVibeStudio) {
         webVibeStudio.setProfile(state.profile, { isDemoMode: state.isDemoMode });
       }
+      if (action.type === 'UPDATE_PROFILE' && state.activeTheme && state.activeTheme !== activeTheme) {
+        activeTheme = state.activeTheme;
+        document.documentElement.setAttribute('data-theme', state.activeTheme);
+      }
       if (vibeLivePreview && isVibePreviewOpen) {
-        updateVibeLivePreviewContent(state, { immediate: studioMode === 'vibe' });
+        updateVibeLivePreviewContent(state, { immediate: studioMode === 'vibe' || action.type === 'SET_THEME' });
       }
       if (webMatcherPanel) {
         webMatcherPanel.setProfile(state.profile);
@@ -2387,7 +2405,7 @@ async function init() {
   try {
     const vault = await loadPrivateVault();
     if (vault && vault.isCustom && vault.profile) {
-      workspaceStore.dispatch({ type: 'INIT_WORKSPACE', profile: vault.profile, isDemoMode: false });
+      workspaceStore.dispatch({ type: 'INIT_WORKSPACE', profile: vault.profile, isDemoMode: false, preserveTheme: true });
       if (dom.syncLabel) dom.syncLabel.textContent = 'Custom Private Workspace';
       return;
     }
@@ -2396,7 +2414,7 @@ async function init() {
   try {
     const liveProfile = await fetchLiveMotherShowcase(3000);
     if (liveProfile) {
-      workspaceStore.dispatch({ type: 'INIT_WORKSPACE', profile: liveProfile, isDemoMode: true });
+      workspaceStore.dispatch({ type: 'INIT_WORKSPACE', profile: liveProfile, isDemoMode: true, preserveTheme: true });
       dom.syncLabel.textContent = 'Mother Live Sync Active';
     }
   } catch {

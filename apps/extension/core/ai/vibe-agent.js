@@ -707,6 +707,57 @@ export function calculateBeforeAfterDiff(prevProfile = {}, newProfile = {}) {
   return { summary, items };
 }
 
+function buildDeterministicBioFromProfile(profile = {}) {
+  const rawName = String(profile?.identity?.fullName || '').trim();
+  const hasRealName = Boolean(rawName && !/^(your\s+(?:full\s+)?name|anonymous|user)$/i.test(rawName));
+  const role = String(profile?.identity?.roleBadge || profile?.identity?.tagline || '').trim();
+  const rawInst = String(profile?.identity?.institution || profile?.identity?.location?.rawAddress || '').trim();
+  const eduList = Array.isArray(profile?.education) ? profile.education : [];
+  const primaryEdu = eduList[0];
+  const researchList = Array.isArray(profile?.research) ? profile.research : [];
+  const projList = Array.isArray(profile?.projects) ? profile.projects : [];
+  const skillPool = [
+    ...(Array.isArray(profile?.skills?.technical?.skills) ? profile.skills.technical.skills : []),
+    ...(Array.isArray(profile?.skills?.domain?.skills) ? profile.skills.domain.skills : [])
+  ]
+    .map((s) => (typeof s === 'string' ? s : s?.name || ''))
+    .filter(Boolean)
+    .slice(0, 6);
+
+  if (!hasRealName && !role && !rawInst && !primaryEdu && !researchList.length && !projList.length && !skillPool.length) {
+    return [
+      'I am a dedicated scholar and researcher focusing on [Your Degree / Field] at [Your Institution], combining foundational domain training with evidence-based analysis.',
+      'My work explores [Your Primary Focus Areas] and builds practical workflows using [Your Key Skills & Tools]. Add your education or skills in Visual Editor, or paste your points here so I can refine this biography.'
+    ];
+  }
+
+  const openerParts = [`I am ${hasRealName ? rawName : 'a researcher and practitioner'}`];
+  if (role) openerParts.push(`, ${role}`);
+  if (rawInst) openerParts.push(` at ${rawInst}`);
+  let p1 = `${openerParts.join('')}.`;
+  if (primaryEdu && (primaryEdu.degree || primaryEdu.institution)) {
+    p1 += ` My academic foundation centers on ${primaryEdu.degree || 'my degree program'}${primaryEdu.institution ? ` at ${primaryEdu.institution}` : ''}.`;
+  }
+  if (researchList.length) {
+    const topics = researchList.map((r) => r.title || r.role).filter(Boolean).slice(0, 2);
+    if (topics.length) p1 += ` My active research investigates ${topics.join(' and ')}.`;
+  }
+
+  const p2Parts = [];
+  if (projList.length) {
+    const projs = projList.map((p) => p.title).filter(Boolean).slice(0, 3);
+    if (projs.length) p2Parts.push(`Key projects include ${projs.join(', ')}.`);
+  }
+  if (skillPool.length) {
+    p2Parts.push(`Core competencies span ${skillPool.join(', ')}.`);
+  }
+  if (!p2Parts.length) {
+    p2Parts.push('I am focused on translating rigorous analysis into impactful, open scholarly work and collaborating across interdisciplinary teams.');
+  }
+
+  return [p1.trim(), p2Parts.join(' ').trim()];
+}
+
 export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
   const prompt = userPrompt.trim().toLowerCase();
 
@@ -892,28 +943,38 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
     explanationParts.push(`Added education "${addEduMatch[1].trim()}"`);
   }
 
-  // About Me / Biography paragraphs extraction (handles explicit "about me / bio" or pasted first-person profile paragraphs)
+  // About Me / Biography extraction (word-boundary safe so words like "Microbiology" are never sliced)
   const hasAboutOrBioHint = /\b(about\s*me|about\s*section|bio|biography|summary|intro)\b/i.test(prompt) || prompt.includes('সম্পর্কে') || prompt.includes('বায়ো');
   const looksLikeFirstPersonBio = userPrompt.trim().length >= 90 && /\b(I am|My name is|My experience|My research|focus areas include|Beyond academics|I am eager)\b/i.test(userPrompt);
-  if ((hasAboutOrBioHint && userPrompt.trim().length >= 45) || looksLikeFirstPersonBio) {
-    let extractedBio = userPrompt.trim()
-      .replace(/^.*?(?:about\s*me(?:\s*section)?|biography|bio)\s*(?:te\s*likh(?:te|o|un)?|likho|for\s*me|to|as|with|is|:|-)*\s*/i, '')
-      .replace(/^(?:write|update|set|add|put|likho|fill)\s+(?:this\s+)?(?:in\s+|into\s+|to\s+)?(?:my\s+)?(?:about\s*me|bio|biography)\s*[:,-]*\s*/i, '')
+  if (hasAboutOrBioHint || looksLikeFirstPersonBio) {
+    const strippedBody = userPrompt.trim()
+      .replace(/^(?:(?:please|kindly|can\s+you|amar|my|for\s+me|this|here\s+is)\b[^.\n]{0,60}?)?\b(?:about\s*me(?:\s*section)?|biography|bio)\b\s*(?:te\s*likh(?:te|o|un)?|likhe\s*dao|likho|baniye\s*dao|for\s*me|to|as|with|is|section|:|-|—|,)+\s*/i, '')
+      .replace(/^(?:please|kindly)?\s*(?:write|update|set|add|put|likho|fill)\s+(?:this\s+)?(?:in\s+|into\s+|to\s+)?(?:my\s+)?\b(?:about\s*me|bio|biography)\b\s*[:,\-—]*\s*/i, '')
       .trim();
-    if (!extractedBio || extractedBio.length < 30) {
-      extractedBio = userPrompt.trim();
-    }
-    let paragraphs = extractedBio.split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
-    if (paragraphs.length === 1 && extractedBio.length > 360) {
-      const splitIdx = extractedBio.indexOf('Beyond academics');
-      if (splitIdx > 60) {
-        paragraphs = [extractedBio.slice(0, splitIdx).trim(), extractedBio.slice(splitIdx).trim()];
-      }
-    }
-    if (paragraphs.length > 0) {
+
+    const residualIntentCheck = strippedBody
+      .replace(/\b(please|kindly|can|you|amar|jonne|jonyo|for|me|my|an?|the|about|bio|biography|section|write|create|generate|draft|make|update|likhe|likho|baniye|dao|din)\b/gi, '')
+      .replace(/[^a-z0-9\u0980-\u09ff]/gi, '');
+
+    if (!looksLikeFirstPersonBio && residualIntentCheck.length < 20) {
+      const draftedParagraphs = buildDeterministicBioFromProfile(activeProfile);
       patchArgs.identity = patchArgs.identity || {};
-      patchArgs.identity.bioParagraphs = paragraphs;
-      explanationParts.push(`Updated About Me biography (${paragraphs.length} paragraph${paragraphs.length > 1 ? 's' : ''})`);
+      patchArgs.identity.bioParagraphs = draftedParagraphs;
+      explanationParts.push(`Drafted About Me biography (${draftedParagraphs.length} paragraphs)`);
+    } else if (looksLikeFirstPersonBio || strippedBody.length >= 25) {
+      const finalBio = strippedBody.length >= 25 ? strippedBody : userPrompt.trim();
+      let paragraphs = finalBio.split(/\n\s*\n+/).map((p) => p.trim()).filter(Boolean);
+      if (paragraphs.length === 1 && finalBio.length > 360) {
+        const splitIdx = finalBio.indexOf('Beyond academics');
+        if (splitIdx > 60) {
+          paragraphs = [finalBio.slice(0, splitIdx).trim(), finalBio.slice(splitIdx).trim()];
+        }
+      }
+      if (paragraphs.length > 0) {
+        patchArgs.identity = patchArgs.identity || {};
+        patchArgs.identity.bioParagraphs = paragraphs;
+        explanationParts.push(`Updated About Me biography (${paragraphs.length} paragraph${paragraphs.length > 1 ? 's' : ''})`);
+      }
     }
   }
 

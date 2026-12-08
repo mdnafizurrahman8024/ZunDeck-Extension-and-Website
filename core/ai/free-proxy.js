@@ -54,8 +54,18 @@ export function isOpenRouterFreeModel(modelOrId) {
   return false;
 }
 
+export const DEFAULT_FREE_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+
+export const FREE_MODEL_FALLBACK_CHAIN = [
+  'meta-llama/llama-3.3-70b-instruct:free',
+  'google/gemini-2.0-flash-exp:free',
+  'qwen/qwen-2.5-72b-instruct:free',
+  'mistralai/mistral-7b-instruct:free'
+];
+
 export async function callFreeProxyChat(options = {}) {
-  const model = options.model || 'openrouter/free';
+  const model = options.model || DEFAULT_FREE_MODEL;
+  const triedModels = Array.isArray(options._triedModels) ? options._triedModels : [];
   const messages = Array.isArray(options.messages) ? [...options.messages] : [];
   const systemInstruction = options.systemInstruction || '';
   const stream = Boolean(options.stream);
@@ -90,14 +100,19 @@ export async function callFreeProxyChat(options = {}) {
   });
 
   if (!res.ok) {
-    if (model !== 'openrouter/free' && (res.status === 404 || res.status === 429 || res.status >= 500) && !options._retriedAutoFree) {
-      return callFreeProxyChat({ ...options, model: 'openrouter/free', _retriedAutoFree: true });
+    const updatedTried = [...triedModels, model];
+    // Retry with explicit :free models when Cloudflare Worker rejects openrouter/free (403) or rate-limits/fails
+    if (res.status === 403 || res.status === 404 || res.status === 429 || res.status >= 500) {
+      const nextFallback = FREE_MODEL_FALLBACK_CHAIN.find((m) => !updatedTried.includes(m));
+      if (nextFallback) {
+        return callFreeProxyChat({ ...options, model: nextFallback, _triedModels: updatedTried });
+      }
     }
     const errText = await res.text().catch(() => '');
     let parsedMessage = '';
     try {
       const jsonErr = JSON.parse(errText);
-      parsedMessage = jsonErr?.error?.message || jsonErr?.message || '';
+      parsedMessage = jsonErr?.error?.message || jsonErr?.message || (typeof jsonErr?.error === 'string' ? jsonErr.error : '');
     } catch {
       // Not JSON
     }
@@ -109,7 +124,7 @@ export async function callFreeProxyChat(options = {}) {
   return data.choices?.[0]?.message?.content || '';
 }
 
-export async function testFreeProxyConnection(model = 'openrouter/free') {
+export async function testFreeProxyConnection(model = DEFAULT_FREE_MODEL) {
   try {
     const result = await callFreeProxyChat({
       model,

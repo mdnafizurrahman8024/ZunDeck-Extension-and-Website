@@ -35,6 +35,7 @@ import {
   applyVibeTool
 } from '../core/ai/vibe-agent.js';
 import { generateEngineeredPrompt } from '../core/ai/prompt-engineer.js';
+import { callFreeProxyChat, DEFAULT_FREE_MODEL } from '../core/ai/free-proxy.js';
 import fallbackData from '../core/data/mother-fallback.json' with { type: 'json' };
 
 test('1. Bulletproof Demo Lockdown: Both Portfolio and CV previews enforce anti-copy, print block & download shield', () => {
@@ -523,4 +524,73 @@ test('12. Agentic Multi-Step Pipeline (Inspect -> Reason -> Apply -> Verify), CR
     removeItem: { collection: 'projects', index: 0 }
   });
   assert.strictEqual(updated.projects.length, 0, 'removeItem removes entry cleanly');
+});
+
+test('13. Free Proxy 403 -> :free Fallback, Light Mode Sync & Word-Boundary Bio Preservation', async () => {
+  await clearCheckpoints();
+
+  // 1. Verify Free Proxy 403 on openrouter/free auto-retries explicit :free model
+  const originalFetch = globalThis.fetch;
+  const requestedModels = [];
+  globalThis.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    requestedModels.push(body.model);
+    if (body.model === 'openrouter/free') {
+      return {
+        ok: false,
+        status: 403,
+        text: async () => JSON.stringify({ error: 'Only :free models are allowed on the free tier.' })
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      json: async () => ({ choices: [{ message: { content: 'OK from explicit :free model' } }] }),
+      text: async () => ''
+    };
+  };
+
+  try {
+    const reply = await callFreeProxyChat({
+      model: 'openrouter/free',
+      messages: [{ role: 'user', content: 'Hello' }]
+    });
+    assert.strictEqual(reply, 'OK from explicit :free model');
+    assert.deepStrictEqual(requestedModels, ['openrouter/free', DEFAULT_FREE_MODEL]);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+
+  // 2. Verify "Microbiology" inside bio paste is NEVER truncated at "bio" -> "logy"
+  const blank = cloneDesignWithBlankData(fallbackData);
+  const fullBioPaste = 'I am a final-year DVM scholar studying Anatomy, Histology, Microbiology, Medicine, Surgery, Epidemiology, and Public Health. I am eager to integrate computational workflows with veterinary research.';
+  const pasteRes = await processVibeAgentMessage(fullBioPaste, blank, { forceOffline: true });
+  assert.strictEqual(pasteRes.hasChanges, true);
+  assert.strictEqual(pasteRes.focusSection, 'about');
+  const joinedBio = pasteRes.updatedProfile.identity.bioParagraphs.join(' ');
+  assert.ok(joinedBio.startsWith('I am a final-year DVM scholar studying Anatomy'), 'Preserves opening sentence intact');
+  assert.ok(joinedBio.includes('Microbiology, Medicine'), 'Never slices "Microbiology" at "bio"');
+
+  // 3. Verify short "amar jonne about me likhe dao" generates grounded About Me bio
+  const enrichedBlank = cloneDesignWithBlankData(fallbackData);
+  enrichedBlank.identity.fullName = 'Md. Nafizur Rahman';
+  enrichedBlank.identity.roleBadge = 'DVM Candidate';
+  enrichedBlank.education = [{ degree: 'Doctor of Veterinary Medicine (DVM)', institution: 'University of Rajshahi', period: '2022 – Present' }];
+  const shortRes = await processVibeAgentMessage('amar jonne about me likhe dao', enrichedBlank, { forceOffline: true });
+  assert.strictEqual(shortRes.hasChanges, true);
+  assert.strictEqual(shortRes.focusSection, 'about');
+  const draftedText = shortRes.updatedProfile.identity.bioParagraphs.join(' ');
+  assert.ok(draftedText.includes('Md. Nafizur Rahman'), 'Includes workspace identity name');
+  assert.ok(draftedText.includes('University of Rajshahi'), 'Grounds generated bio in saved education');
+
+  // 4. Verify Light Mode stays synchronized across INIT_WORKSPACE (preserveTheme) & CLONE_DESIGN_TO_BLANK
+  const store = new WorkspaceStateStore({ profile: fallbackData, isDemoMode: true });
+  store.dispatch({ type: 'SET_THEME', theme: 'light' });
+  store.dispatch({ type: 'INIT_WORKSPACE', profile: fallbackData, isDemoMode: true, preserveTheme: true });
+  assert.strictEqual(store.getState().activeTheme, 'light');
+  assert.strictEqual(store.getState().profile.displayConfig.themeTokens.theme, 'light');
+  store.dispatch({ type: 'CLONE_DESIGN_TO_BLANK', switchToEditor: false, persist: false });
+  assert.strictEqual(store.getState().profile.displayConfig.themeTokens.theme, 'light');
+  const lightHtml = renderPortfolioHtml(store.getState().profile, { isDemoMode: false });
+  assert.ok(lightHtml.includes('data-theme="light"'), 'Rendered portfolio preview applies light theme');
 });

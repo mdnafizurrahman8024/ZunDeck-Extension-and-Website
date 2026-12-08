@@ -83,10 +83,22 @@ export class WorkspaceStateStore {
         const portId = action.activePortfolioTemplateId || profile?.displayConfig?.portfolioTemplateId || this.state.activePortfolioTemplateId;
         const cvId = action.activeCvTemplateId || profile?.displayConfig?.cvTemplateId || this.state.activeCvTemplateId;
         const cvProfiles = getCvProfiles(profile);
+        const nextTheme = action.preserveTheme
+          ? (this.state.activeTheme || 'dark')
+          : (action.activeTheme || profile?.displayConfig?.themeTokens?.theme || profile?.displayConfig?.theme || this.state.activeTheme || 'dark');
+        if (action.preserveTheme && profile) {
+          profile.displayConfig = profile.displayConfig || {};
+          profile.displayConfig.theme = nextTheme;
+          profile.displayConfig.themeTokens = {
+            ...(profile.displayConfig.themeTokens || {}),
+            theme: nextTheme
+          };
+        }
         this.state = {
           ...this.state,
           profile,
           isDemoMode,
+          activeTheme: nextTheme,
           activePortfolioTemplateId: portId,
           activeCvTemplateId: cvId,
           activeCvProfileId: action.activeCvProfileId || cvProfiles[0]?.id || this.state.activeCvProfileId,
@@ -199,6 +211,13 @@ export class WorkspaceStateStore {
         blank.meta.source = 'custom-user-workspace';
         blank.meta.isCustomWorkspace = true;
         blank.meta.isDemoMode = false;
+        const keptTheme = this.state.activeTheme || 'dark';
+        blank.displayConfig = blank.displayConfig || {};
+        blank.displayConfig.theme = keptTheme;
+        blank.displayConfig.themeTokens = {
+          ...(blank.displayConfig.themeTokens || {}),
+          theme: keptTheme
+        };
         const nextMode = action.switchToEditor === false ? this.state.studioMode : 'editor';
 
         this.state = {
