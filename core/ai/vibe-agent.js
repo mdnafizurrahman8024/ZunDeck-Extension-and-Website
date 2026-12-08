@@ -944,12 +944,12 @@ export function parseOfflineVibeIntent(userPrompt = '', activeProfile = {}) {
   }
 
   // About Me / Biography extraction (word-boundary safe so words like "Microbiology" are never sliced)
-  const hasAboutOrBioHint = /\b(about\s*me|about\s*section|bio|biography|summary|intro)\b/i.test(prompt) || prompt.includes('সম্পর্কে') || prompt.includes('বায়ো');
+  const hasAboutOrBioHint = /\b(about\s*(?:me|,e)|about\s*section|bio|biography|summary|intro)\b/i.test(prompt) || prompt.includes('সম্পর্কে') || prompt.includes('বায়ো');
   const looksLikeFirstPersonBio = userPrompt.trim().length >= 90 && /\b(I am|My name is|My experience|My research|focus areas include|Beyond academics|I am eager)\b/i.test(userPrompt);
   if (hasAboutOrBioHint || looksLikeFirstPersonBio) {
     const strippedBody = userPrompt.trim()
-      .replace(/^(?:(?:please|kindly|can\s+you|amar|my|for\s+me|this|here\s+is)\b[^.\n]{0,60}?)?\b(?:about\s*me(?:\s*section)?|biography|bio)\b\s*(?:te\s*likh(?:te|o|un)?|likhe\s*dao|likho|baniye\s*dao|for\s*me|to|as|with|is|section|:|-|—|,)+\s*/i, '')
-      .replace(/^(?:please|kindly)?\s*(?:write|update|set|add|put|likho|fill)\s+(?:this\s+)?(?:in\s+|into\s+|to\s+)?(?:my\s+)?\b(?:about\s*me|bio|biography)\b\s*[:,\-—]*\s*/i, '')
+      .replace(/^(?:(?:please|kindly|can\s+you|amar|my|for\s+me|this|here\s+is)\b[^.\n]{0,60}?)?\b(?:about\s*(?:me|,e)(?:\s*section)?|biography|bio)\b\s*(?:te\s*likh(?:te|o|un)?|likhe\s*dao|likho|baniye\s*dao|for\s*me|to|as|with|is|section|:|-|—|,)+\s*/i, '')
+      .replace(/^(?:please|kindly)?\s*(?:write|update|set|add|put|likho|fill)\s+(?:this\s+)?(?:in\s+|into\s+|to\s+)?(?:my\s+)?\b(?:about\s*(?:me|,e)|bio|biography)\b\s*[:,\-—]*\s*/i, '')
       .trim();
 
     const residualIntentCheck = strippedBody

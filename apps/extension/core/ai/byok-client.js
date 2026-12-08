@@ -183,8 +183,11 @@ export const PRESET_MODELS = {
     { id: 'llama-3.3-70b-versatile', name: 'Llama 3.3 70B Versatile' }
   ],
   [AI_PROVIDERS.OPENROUTER]: [
+    { id: 'google/gemma-4-31b-it:free', name: 'Google Gemma 4 31B Instruct [FREE]', isFree: true },
+    { id: 'nvidia/nemotron-3.5-lightning:free', name: 'NVIDIA Nemotron 3.5 Lightning [FREE]', isFree: true },
+    { id: 'nvidia/nemotron-3-ultra-550b-a55b:free', name: 'NVIDIA Nemotron 3 Ultra 550B [FREE]', isFree: true },
     { id: 'openrouter/auto', name: 'OpenRouter Auto (Default — Dynamic Intelligent Routing)' },
-    { id: 'openrouter/free', name: 'OpenRouter Free (Top Auto-Selected Zero Cost) [FREE]', isFree: true },
+    { id: 'openrouter/free', name: 'OpenRouter Free (Auto-Routed Free Fallback) [FREE]', isFree: true },
     { id: 'meta-llama/llama-3.3-70b-instruct:free', name: 'Llama 3.3 70B Instruct [FREE]', isFree: true },
     { id: 'google/gemini-2.0-flash-exp:free', name: 'Gemini 2.0 Flash Experimental [FREE]', isFree: true },
     { id: 'qwen/qwen-2.5-72b-instruct:free', name: 'Qwen 2.5 72B Instruct [FREE]', isFree: true },
@@ -252,7 +255,7 @@ export async function getAiCredentials() {
   let model = settings.customModelId || settings.model;
   if (!model) {
     if (provider === AI_PROVIDERS.OPENROUTER && !hasPersonalKey) {
-      model = 'meta-llama/llama-3.3-70b-instruct:free';
+      model = 'google/gemma-4-31b-it:free';
     } else {
       model = meta.defaultModel;
     }

@@ -54,14 +54,59 @@ export function isOpenRouterFreeModel(modelOrId) {
   return false;
 }
 
-export const DEFAULT_FREE_MODEL = 'meta-llama/llama-3.3-70b-instruct:free';
+export const DEFAULT_FREE_MODEL = 'google/gemma-4-31b-it:free';
 
 export const FREE_MODEL_FALLBACK_CHAIN = [
-  'meta-llama/llama-3.3-70b-instruct:free',
-  'google/gemini-2.0-flash-exp:free',
-  'qwen/qwen-2.5-72b-instruct:free',
-  'mistralai/mistral-7b-instruct:free'
+  'google/gemma-4-31b-it:free',
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-super-vl:free',
+  'recursive/flint-v1.1:free',
+  'liquid/lfm-3-1.7b:free',
+  'particle-ai/particle-1:free'
 ];
+
+const RETRY_ELIGIBLE_STATUSES = new Set([400, 403, 404, 429]);
+let cachedLiveFreeModels = [];
+let cachedLiveFreeTimestamp = 0;
+const LIVE_FREE_CACHE_TTL_MS = 5 * 60 * 1000;
+
+export async function discoverLiveOpenRouterFreeModels(timeoutMs = 3500) {
+  const now = Date.now();
+  if (cachedLiveFreeModels.length && now - cachedLiveFreeTimestamp < LIVE_FREE_CACHE_TTL_MS) {
+    return cachedLiveFreeModels;
+  }
+  try {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+    const res = await fetch('https://openrouter.ai/api/v1/models', {
+      method: 'GET',
+      signal: controller ? controller.signal : undefined
+    });
+    if (timer) clearTimeout(timer);
+    if (!res?.ok) return [];
+    const json = await res.json();
+    const list = Array.isArray(json?.data) ? json.data : [];
+    const liveIds = list
+      .map((m) => String(m?.id || '').trim())
+      .filter((id) => id.endsWith(':free') && !id.toLowerCase().includes('toolcall') && !id.startsWith('~'));
+    const priorityScore = (id) => {
+      const l = id.toLowerCase();
+      if (l.includes('gemma-4-31b')) return 0;
+      if (l.includes('nemotron-3.5-lightning')) return 1;
+      if (l.includes('nemotron-3-ultra')) return 2;
+      if (l.includes('gemma') || l.includes('qwen') || l.includes('llama')) return 3;
+      if (l.includes('nemotron')) return 4;
+      return 5;
+    };
+    liveIds.sort((a, b) => priorityScore(a) - priorityScore(b));
+    cachedLiveFreeModels = liveIds;
+    cachedLiveFreeTimestamp = now;
+    return liveIds;
+  } catch {
+    return [];
+  }
+}
 
 export async function callFreeProxyChat(options = {}) {
   const model = options.model || DEFAULT_FREE_MODEL;
@@ -101,9 +146,26 @@ export async function callFreeProxyChat(options = {}) {
 
   if (!res.ok) {
     const updatedTried = [...triedModels, model];
-    // Retry with explicit :free models when Cloudflare Worker rejects openrouter/free (403) or rate-limits/fails
-    if (res.status === 403 || res.status === 404 || res.status === 429 || res.status >= 500) {
-      const nextFallback = FREE_MODEL_FALLBACK_CHAIN.find((m) => !updatedTried.includes(m));
+    if (updatedTried.length < 6 && (RETRY_ELIGIBLE_STATUSES.has(res.status) || res.status >= 500)) {
+      const activePool = Array.isArray(options._livePool) && options._livePool.length
+        ? options._livePool
+        : FREE_MODEL_FALLBACK_CHAIN;
+      let nextFallback = activePool.find((m) => !updatedTried.includes(m));
+      if (!nextFallback && !options._discoveredLive) {
+        const discovered = await discoverLiveOpenRouterFreeModels();
+        if (discovered.length) {
+          nextFallback = discovered.find((m) => !updatedTried.includes(m));
+          if (nextFallback) {
+            return callFreeProxyChat({
+              ...options,
+              model: nextFallback,
+              _triedModels: updatedTried,
+              _livePool: discovered,
+              _discoveredLive: true
+            });
+          }
+        }
+      }
       if (nextFallback) {
         return callFreeProxyChat({ ...options, model: nextFallback, _triedModels: updatedTried });
       }
