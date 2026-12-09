@@ -168,12 +168,41 @@ test('DOI and ORCID fetcher correctly validates and parses academic identifiers'
   assert.ok(isValidOrcid('0009-0002-6003-8201'));
   assert.ok(!isValidOrcid('invalid-orcid-1234'));
 
-  // Fetch publication by DOI (with fallbackMock for offline/sandboxed test execution)
-  const pub = await fetchPublicationByDoi('10.1016/j.vetmic.2023.109823', { fallbackMock: true });
+  const doi = '10.1016/j.vetmic.2023.109823';
+  const orcid = '0009-0002-6003-8201';
+  const apiResponses = new Map([
+    [`https://api.crossref.org/works/${encodeURIComponent(doi)}`, {
+      message: {
+        title: ['Test DOI publication'],
+        author: [{ given: 'Ada', family: 'Lovelace' }],
+        'published-print': { 'date-parts': [[2024]] },
+        'container-title': ['Test Journal'],
+        URL: `https://doi.org/${doi}`
+      }
+    }],
+    [`https://api.openalex.org/works?filter=author.orcid:${orcid}&per-page=25&sort=publication_year:desc`, {
+      results: [{
+        id: 'https://openalex.org/W123',
+        display_name: 'Test ORCID publication',
+        publication_year: 2024,
+        authorships: [{ author: { display_name: 'Grace Hopper' } }],
+        primary_location: { source: { display_name: 'Test Journal' } },
+        doi: 'https://doi.org/10.1234/test-publication',
+        cited_by_count: 4,
+        type: 'journal-article'
+      }]
+    }]
+  ]);
+  const fetchFixture = async (url) => {
+    assert.ok(apiResponses.has(url), `Unexpected API request: ${url}`);
+    return { ok: true, json: async () => apiResponses.get(url) };
+  };
+
+  const pub = await fetchPublicationByDoi(doi, { fetch: fetchFixture });
   assert.ok(pub);
-  assert.ok(pub.title);
-  assert.ok(pub.authors && pub.authors.length > 0);
-  assert.ok(pub.doi);
+  assert.equal(pub.title, 'Test DOI publication');
+  assert.equal(pub.authors, 'Ada Lovelace');
+  assert.equal(pub.doi, doi);
 
   // Citation formatting
   const apaCitation = formatCitation(pub, 'apa');
@@ -184,11 +213,17 @@ test('DOI and ORCID fetcher correctly validates and parses academic identifiers'
   assert.ok(typeof vancouverCitation === 'string');
   assert.ok(vancouverCitation.includes(pub.title));
 
-  // Fetch works by ORCID (with fallbackMock for offline/sandboxed test execution)
-  const works = await fetchWorksByOrcid('0009-0002-6003-8201', { fallbackMock: true });
+  const works = await fetchWorksByOrcid(orcid, { fetch: fetchFixture });
   assert.ok(Array.isArray(works));
-  assert.ok(works.length > 0);
-  assert.ok(works[0].title);
+  assert.equal(works.length, 1);
+  assert.equal(works[0].title, 'Test ORCID publication');
+  assert.equal(works[0].authors, 'Grace Hopper');
+
+  const emptyWorks = await fetchWorksByOrcid(orcid, {
+    fallbackMock: true,
+    fetch: async () => ({ ok: true, json: async () => ({ results: [] }) })
+  });
+  assert.deepEqual(emptyWorks, []);
 });
 
 test('Location Map Picker and Contact modes update profile structure cleanly', () => {
