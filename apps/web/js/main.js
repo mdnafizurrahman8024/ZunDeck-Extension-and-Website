@@ -1,29 +1,29 @@
-import { PORTFOLIO_CATALOG, getTemplateById } from '../../core/templates/portfolio-catalog.js';
-import { CV_CATALOG, getCvTemplateById } from '../../core/templates/cv-catalog.js';
-import { cloneDesignWithBlankData } from '../../core/schema/profile-schema.js';
-import { fetchLiveMotherShowcase, getMotherShowcaseFallback } from '../../core/data/mother-showcase.js';
-import { renderPortfolioHtml } from '../../core/engines/portfolio-engine.js';
-import { renderCvHtml } from '../../core/engines/cv-engine.js';
-import { generateDocxBlob, buildZip } from '../../core/exporters/docx-exporter.js';
-import { generateStaticPortfolioBundle } from '../../core/deploy/github-deployer.js';
-import { printCv } from '../../core/exporters/pdf-print-exporter.js';
-import { runAtsXRay } from '../../core/engines/ats-xray.js';
-import { getCvProfiles, syncCvToMaster, pullMasterToCv } from '../../core/engines/cv-profile-manager.js';
-import { LETTER_MODES, getLetterModeById } from '../../core/engines/letter-studio.js';
-import { assembleOfflineDraft, verifyLetterAuthenticity } from '../../core/engines/letter-prompts.js';
+import { PORTFOLIO_CATALOG, getTemplateById } from '../../../core/templates/portfolio-catalog.js';
+import { CV_CATALOG, getCvTemplateById } from '../../../core/templates/cv-catalog.js';
+import { cloneDesignWithBlankData } from '../../../core/schema/profile-schema.js';
+import { fetchLiveMotherShowcase, getMotherShowcaseFallback } from '../../../core/data/mother-showcase.js';
+import { renderPortfolioHtml } from '../../../core/engines/portfolio-engine.js';
+import { renderCvHtml } from '../../../core/engines/cv-engine.js';
+import { generateDocxBlob, buildZip } from '../../../core/exporters/docx-exporter.js';
+import { generateStaticPortfolioBundle } from '../../../core/deploy/github-deployer.js';
+import { printCv } from '../../../core/exporters/pdf-print-exporter.js';
+import { runAtsXRay } from '../../../core/engines/ats-xray.js';
+import { getCvProfiles, syncCvToMaster, pullMasterToCv } from '../../../core/engines/cv-profile-manager.js';
+import { LETTER_MODES, getLetterModeById } from '../../../core/engines/letter-studio.js';
+import { assembleOfflineDraft, verifyLetterAuthenticity } from '../../../core/engines/letter-prompts.js';
 import {
   exportLetterDocx,
   exportLetterMarkdown,
   exportLetterPlainText,
   renderLetterHtml
-} from '../../core/exporters/letter-exporter.js';
+} from '../../../core/exporters/letter-exporter.js';
 import {
   getWordCountProgress,
   loadDrafts,
   saveDraft,
   deleteDraft,
   createNewDraft
-} from '../../core/ui/letter-editor.js';
+} from '../../../core/ui/letter-editor.js';
 import {
   createNote,
   updateNote,
@@ -32,17 +32,17 @@ import {
   filterAndSortNotes,
   sendNoteToTarget,
   formatNoteDate
-} from '../../core/ui/notes-scratchpad.js';
-import { loadPrivateVault, savePrivateVault, workspaceStore } from '../../core/storage/index.js';
-import { DEMO_LOCK_MESSAGE } from '../../core/security/demo-lock.js';
-import { VisualEditorController } from '../../core/ui/visual-editor.js';
-import { LivePreviewController } from '../../core/ui/live-preview.js';
-import { CapturePanelController } from '../../core/ui/capture-panel.js';
-import { StagingReviewController } from '../../core/ui/capture-staging-review.js';
-import { VibeStudioController } from '../../core/ui/vibe-studio-panel.js';
-import { MatcherPanelController } from '../../core/ui/matcher-panel.js';
-import { GuideAndPromptsController } from '../../core/ui/guide-and-prompts.js';
-import { DeployPanelController } from '../../core/ui/deploy-panel.js';
+} from '../../../core/ui/notes-scratchpad.js';
+import { loadPrivateVault, savePrivateVault, workspaceStore } from '../../../core/storage/index.js';
+import { DEMO_LOCK_MESSAGE } from '../../../core/security/demo-lock.js';
+import { VisualEditorController } from '../../../core/ui/visual-editor.js';
+import { LivePreviewController } from '../../../core/ui/live-preview.js';
+import { CapturePanelController } from '../../../core/ui/capture-panel.js';
+import { StagingReviewController } from '../../../core/ui/capture-staging-review.js';
+import { VibeStudioController } from '../../../core/ui/vibe-studio-panel.js';
+import { MatcherPanelController } from '../../../core/ui/matcher-panel.js';
+import { GuideAndPromptsController } from '../../../core/ui/guide-and-prompts.js';
+import { DeployPanelController } from '../../../core/ui/deploy-panel.js';
 
 let activeProfile = workspaceStore.getState().profile;
 let studioMode = workspaceStore.getState().studioMode; // 'portfolio' | 'cv' | 'letters' | 'notes' | 'editor' | 'capture' | 'vibe' | 'matcher' | 'deploy'
