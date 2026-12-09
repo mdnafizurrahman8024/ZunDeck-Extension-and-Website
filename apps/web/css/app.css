@@ -174,6 +174,42 @@ button, input, select {
   background: #10b981;
 }
 
+@media (max-width: 1200px) {
+  .app-header {
+    gap: 10px;
+    padding: 0 12px;
+  }
+
+  .header-left {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .studio-mode-switcher {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: thin;
+  }
+
+  .mode-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .studio-mode-switcher span {
+    display: none;
+  }
+
+  .sync-pill-container {
+    display: none;
+  }
+
+  .header-actions {
+    flex-shrink: 0;
+  }
+}
+
 /* Responsive Preview View Selector */
 .preview-view-selector-wrap {
   position: relative;
@@ -1176,6 +1212,55 @@ button, input, select {
 }
 
 @media (max-width: 768px) {
+  .app-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas:
+      "brand actions"
+      "nav nav";
+    grid-template-rows: auto auto;
+    height: auto;
+    min-height: 0;
+    padding: 8px 10px;
+    gap: 8px 10px;
+  }
+  .header-left {
+    display: contents;
+  }
+  .app-brand {
+    grid-area: brand;
+    min-width: 0;
+  }
+  .brand-logo-img {
+    width: 44px;
+    height: 44px;
+    max-width: 44px;
+  }
+  .brand-sub {
+    display: none;
+  }
+  .studio-mode-switcher {
+    grid-area: nav;
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    justify-content: flex-start;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scrollbar-width: thin;
+  }
+  .mode-tab {
+    min-width: 40px;
+    padding: 6px 10px;
+    justify-content: center;
+  }
+  .header-actions {
+    grid-area: actions;
+    gap: 4px;
+  }
+  .sync-pill-container {
+    display: none;
+  }
   .app-workspace {
     flex-direction: column;
   }

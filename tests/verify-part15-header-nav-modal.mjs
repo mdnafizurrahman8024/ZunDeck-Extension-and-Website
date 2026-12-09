@@ -146,4 +146,15 @@ describe('Part-15: Exact 1:1 Header Nav, Sub-Toolbar Auto-Fit, Modal & Vibe Head
     assert.ok(indexHtml.includes('id="btn-open-guide-modal"'), 'btn-open-guide-modal remains present');
     assert.ok(indexHtml.includes('id="btn-theme-cycle"'), 'btn-theme-cycle remains present');
   });
+
+  it('6. Compact Studio Navigation remains scrollable and accessible', () => {
+    const appCss = fs.readFileSync(path.join(rootDir, 'apps/web/css/app.css'), 'utf-8');
+    const indexHtml = fs.readFileSync(path.join(rootDir, 'apps/web/index.html'), 'utf-8');
+    const modeButtons = [...indexHtml.matchAll(/<button\b[^>]*class="mode-tab(?: active)?"[^>]*>/g)];
+
+    assert.equal(modeButtons.length, 9);
+    assert.ok(modeButtons.every(([button]) => /aria-label="[^"]+"/.test(button) && /title="[^"]+"/.test(button)));
+    assert.match(appCss, /@media \(max-width: 1200px\)[\s\S]*?\.studio-mode-switcher\s*\{[^}]*overflow-x:\s*auto;/);
+    assert.match(appCss, /@media \(max-width: 768px\)[\s\S]*?grid-template-areas:[\s\S]*?"brand actions"[\s\S]*?"nav nav"/);
+  });
 });
