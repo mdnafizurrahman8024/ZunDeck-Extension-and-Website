@@ -35,6 +35,7 @@ import {
 } from '../../../core/ui/notes-scratchpad.js';
 import { loadPrivateVault, savePrivateVault, workspaceStore } from '../../../core/storage/index.js';
 import { DEMO_LOCK_MESSAGE } from '../../../core/security/demo-lock.js';
+import { getPreviewPrintBridgeScript, PREVIEW_PRINT_MESSAGE } from '../../../core/security/preview-bridge.js';
 import { VisualEditorController } from '../../../core/ui/visual-editor.js';
 import { LivePreviewController } from '../../../core/ui/live-preview.js';
 import { CapturePanelController } from '../../../core/ui/capture-panel.js';
@@ -370,7 +371,7 @@ function updatePreview() {
       theme: state.activeTheme,
       isDemoMode: state.isDemoMode
     });
-    dom.previewIframe.srcdoc = markup;
+    renderMainPreview(markup);
   } else if (studioMode === 'cv') {
     const cvProfiles = getCvProfiles(activeProfile);
     const activeCvProf = cvProfiles.find((p) => p.id === state.activeCvProfileId) || cvProfiles[0];
@@ -381,8 +382,13 @@ function updatePreview() {
       includedSections: activeCvProf?.includedSections,
       isDemoMode: state.isDemoMode
     });
-    dom.previewIframe.srcdoc = markup;
+    renderMainPreview(markup);
   }
+}
+
+function renderMainPreview(markup) {
+  const bridge = `<script>${getPreviewPrintBridgeScript()}</script>`;
+  dom.previewIframe.srcdoc = markup.replace(/<\/body\s*>/i, `${bridge}</body>`);
 }
 
 function switchStudioMode(mode) {
@@ -1414,6 +1420,13 @@ function printDocumentPdf(pageSize = 'a4') {
   const iframe = dom.previewIframe;
   if (!iframe || !iframe.contentWindow) {
     window.print();
+    return;
+  }
+  if (iframe.hasAttribute('sandbox') && !iframe.sandbox.contains('allow-same-origin')) {
+    iframe.contentWindow.postMessage({
+      type: PREVIEW_PRINT_MESSAGE,
+      pageSize: pageSize === 'letter' ? 'letter' : 'a4'
+    }, '*');
     return;
   }
   try {

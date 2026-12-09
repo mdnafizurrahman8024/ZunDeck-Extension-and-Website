@@ -87,6 +87,18 @@ test('Manifest V3 conforms strictly to store guidelines with least-privilege per
   assert.equal(fs.readFileSync(webFavicon).readUInt32BE(0), 0x89504E47);
 });
 
+test('Main web preview sandbox runs templates without same-origin access', () => {
+  const webHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps', 'web', 'index.html'), 'utf8');
+  const mainJs = fs.readFileSync(path.join(ROOT_DIR, 'apps', 'web', 'js', 'main.js'), 'utf8');
+  const previewIframe = webHtml.match(/<iframe\b[^>]*id="preview-iframe"[^>]*>/)?.[0];
+
+  assert.ok(previewIframe, 'Main preview iframe must exist');
+  assert.match(previewIframe, /sandbox="[^"]*allow-scripts[^"]*"/);
+  assert.doesNotMatch(previewIframe, /allow-same-origin/);
+  assert.match(mainJs, /renderMainPreview\(markup\)/);
+  assert.ok(mainJs.includes('getPreviewPrintBridgeScript()'));
+});
+
 test('Secret Scanner blocks synthetic API keys, PATs, private keys, and vault leaks', () => {
   const syntheticSecrets = [
     { key: ['AIza', 'SyD9ExampleGeminiKey35CharsLong0123'].join(''), type: 'google_api_key' },

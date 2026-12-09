@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
 import { PORTFOLIO_CATALOG } from '../core/templates/portfolio-catalog.js';
 import { renderPortfolioHtml } from '../core/engines/portfolio-engine.js';
+import { getPreviewPrintBridgeScript, PREVIEW_PRINT_MESSAGE } from '../core/security/preview-bridge.js';
 import { generateSeoTags } from '../core/engines/seo-generator.js';
 import fallbackData from '../core/data/mother-fallback.json' with { type: 'json' };
 
@@ -43,6 +45,32 @@ test('renderPortfolioHtml prevents XSS injection', () => {
   const html = renderPortfolioHtml(maliciousProfile, { templateId: 'acad-flagship' });
   assert.ok(!html.includes('<script>alert("xss")</script>'));
   assert.ok(html.includes('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;'));
+});
+
+test('Preview print bridge accepts only parent requests', () => {
+  const parent = {};
+  const handlers = {};
+  const styles = new Map();
+  let printCalls = 0;
+  const document = {
+    head: { appendChild: (element) => styles.set(element.id, element) },
+    getElementById: (id) => styles.get(id) || null,
+    createElement: () => ({ id: '', textContent: '' })
+  };
+  const window = {
+    parent,
+    addEventListener: (name, handler) => { handlers[name] = handler; },
+    focus: () => {},
+    print: () => { printCalls += 1; }
+  };
+
+  runInNewContext(getPreviewPrintBridgeScript(), { window, document });
+  handlers.message({ source: window, data: { type: PREVIEW_PRINT_MESSAGE, pageSize: 'letter' } });
+  assert.equal(printCalls, 0, 'Ignores messages not sent by the parent');
+
+  handlers.message({ source: parent, data: { type: PREVIEW_PRINT_MESSAGE, pageSize: 'letter' } });
+  assert.equal(printCalls, 1);
+  assert.match(styles.get('zd-print-page-style').textContent, /letter portrait/);
 });
 
 test('generateSeoTags produces valid OpenGraph, Twitter, and JSON-LD Person data', () => {
