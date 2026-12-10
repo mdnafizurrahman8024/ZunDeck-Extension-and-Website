@@ -45,6 +45,7 @@ import {
   VIEWPORT_PRESETS,
   LivePreviewController
 } from '../core/ui/live-preview.js';
+import { VisualEditorController } from '../core/ui/visual-editor.js';
 
 import { renderPortfolioHtml } from '../core/engines/portfolio-engine.js';
 import { renderCvHtml } from '../core/engines/cv-engine.js';
@@ -53,6 +54,23 @@ import fallbackData from '../core/data/mother-fallback.json' with { type: 'json'
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+
+test('Visual Editor exposes editable CEFR language levels for Europass CVs', () => {
+  const editor = new VisualEditorController({
+    profile: {
+      languages: [{ name: 'English', spokenInteraction: 'B2' }]
+    }
+  });
+  const pane = editor.renderLanguagesPane();
+
+  assert.ok(pane.includes('data-edit-collection="languages"'));
+  assert.ok(pane.includes('data-field="spokenInteraction"'));
+  assert.ok(pane.includes('data-field="spokenProduction"'));
+  assert.ok(pane.includes('data-field="writing"'));
+  assert.ok(pane.includes('B2 - Independent user'));
+  assert.ok(pane.includes('btn-add-language'));
+  assert.ok(pane.includes('delete-language'));
+});
 
 test('Drag-and-Drop and Array Reordering logic correctly manipulates item positions', () => {
   const initial = ['edu-1', 'edu-2', 'edu-3', 'edu-4'];

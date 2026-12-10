@@ -47,11 +47,44 @@ test('cv-acad-flagship faithfully renders verified links, dates and publications
   assert.ok(html.includes('cv-smart-qr-svg'));
 });
 
-test('cv-acad-europass renders European CEFR language table', () => {
-  const html = renderCvHtml(fallbackData, { templateId: 'cv-acad-europass', showQr: true });
+test('cv-acad-europass renders an editable five-skill CEFR language table', () => {
+  const profile = {
+    ...fallbackData,
+    languages: [
+      { name: 'Bengali', listening: 'C2', reading: 'C2', spokenInteraction: 'C2', spokenProduction: 'C2', writing: 'C2' },
+      { name: 'English', listen: 'C1', read: 'C1', speak: 'B2', write: 'B1' }
+    ]
+  };
+  const html = renderCvHtml(profile, { templateId: 'cv-acad-europass', showQr: true, isDemoMode: false });
+
   assert.ok(html.includes('cefr-grid-table'));
   assert.ok(html.includes('Bengali'));
   assert.ok(html.includes('English'));
+  assert.ok(html.includes('Listening'));
+  assert.ok(html.includes('Reading'));
+  assert.ok(html.includes('Spoken interaction'));
+  assert.ok(html.includes('Spoken production'));
+  assert.ok(html.includes('Writing'));
+  assert.ok(
+    html.indexOf('<section class="cv-section-block europass-languages-block">') <
+      html.indexOf('<div class="europass-grid-layout">')
+  );
+  assert.ok(html.includes('grid-template-columns: repeat(2, minmax(0, 1fr));'));
+  assert.match(html, /<span class="cefr-skill-label">Spoken interaction<\/span>B2/);
+  assert.match(html, /<span class="cefr-skill-label">Spoken production<\/span>B2/);
+  assert.match(html, /<span class="cefr-skill-label">Writing<\/span>B1/);
+});
+
+test('Europass CV does not invent language ratings when none are provided', () => {
+  const html = renderCvHtml(
+    { ...fallbackData, languages: [] },
+    { templateId: 'cv-acad-europass', showQr: false, isDemoMode: false }
+  );
+
+  assert.ok(html.includes('No language proficiency entered.'));
+  assert.ok(html.includes('Add languages in the Visual Editor.'));
+  assert.ok(!html.includes('<strong>Bengali</strong>'));
+  assert.ok(!html.includes('<strong>English</strong>'));
 });
 
 test('renderCvHtml escapes XSS vectors cleanly', () => {

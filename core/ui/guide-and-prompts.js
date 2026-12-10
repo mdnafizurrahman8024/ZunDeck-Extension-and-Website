@@ -85,7 +85,7 @@ export const USER_GUIDES = [
     summary: 'Select the optimal layout for graduate admissions, tech hiring, or European academic appointments.',
     steps: [
       'Use <strong>Academic Flagship (cv-acad-flagship)</strong> for US/UK/Canada graduate applications with detailed research, publications, and DOIs.',
-      'Use <strong>Europass Clean (cv-acad-europass)</strong> for European institutions requiring the official CEFR language self-assessment grid.',
+      'Use <strong>Europass-Compatible Academic CV (cv-acad-europass)</strong> for European institutions that prefer a structured academic CV. Enter supported levels for Listening, Reading, Spoken interaction, Spoken production, and Writing; this is not an official Europass document.',
       'Use <strong>Tech & AI Minimalist (cv-tech-minimalist)</strong> for industry tech roles requiring 1-page compact layout and GitHub project metrics.',
       'Run the <strong>ATS Robot X-Ray</strong> tool in the header to simulate automated parsing and ensure a 95+ score.'
     ]

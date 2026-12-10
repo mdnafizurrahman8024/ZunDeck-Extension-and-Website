@@ -31,10 +31,10 @@ export const CV_CATALOG = [
   },
   {
     id: 'cv-acad-europass',
-    name: 'Europass / European Standard Academic CV',
+    name: 'Europass-Compatible Academic CV',
     category: 'academic',
     badge: 'EU / Erasmus',
-    description: 'Structured two-column European standard compliant layout (Erasmus Mundus, DAAD, Marie Curie) with CEFR language grid.',
+    description: 'A4-ready academic CV with a five-skill CEFR matrix. Inspired by Europass; this is not an official Europass document.',
     layout: {
       type: 'europass-split',
       fontHeading: "'Inter', sans-serif",

@@ -19,6 +19,7 @@ export function renderCvHtml(profile, options = {}) {
   const identity = profile.identity || {};
   const links = profile.links || {};
   const education = Array.isArray(profile.education) ? profile.education : [];
+  const languages = Array.isArray(profile.languages) ? profile.languages : [];
   const research = Array.isArray(profile.research) ? profile.research : [];
   const publications = Array.isArray(profile.publications) ? profile.publications : [];
   const projects = Array.isArray(profile.projects) ? profile.projects : [];
@@ -39,6 +40,12 @@ export function renderCvHtml(profile, options = {}) {
     'education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
   ];
   const isSecActive = (secKey) => includedSections.includes(secKey);
+  const languageLevel = (language, fields) => {
+    const level = fields
+      .map((field) => language?.[field])
+      .find((value) => typeof value === 'string' && value.trim());
+    return escapeHtml(level || '-');
+  };
 
   // Verified links bar
   const verifiedLinksArray = [
@@ -280,7 +287,7 @@ export function renderCvHtml(profile, options = {}) {
     ${isEuropass ? `
     .europass-grid-layout {
       display: grid;
-      grid-template-columns: 60mm minmax(0, 1fr);
+      grid-template-columns: 64mm minmax(0, 1fr);
       gap: 16px;
       margin-top: 10px;
     }
@@ -291,20 +298,42 @@ export function renderCvHtml(profile, options = {}) {
     .europass-main-col {
       padding-left: 4px;
     }
+    .europass-languages-block {
+      margin-top: 10px;
+    }
     .cefr-grid-table {
       width: 100%;
+      table-layout: fixed;
       border-collapse: collapse;
-      font-size: 8pt;
+      font-size: 7pt;
       margin-top: 6px;
+    }
+    .cefr-grid-table th:first-child,
+    .cefr-grid-table td:first-child {
+      width: 20%;
     }
     .cefr-grid-table th, .cefr-grid-table td {
       border: 1px solid #cbd5e1;
-      padding: 3px 4px;
+      padding: 3px 2px;
       text-align: center;
+      overflow-wrap: anywhere;
     }
     .cefr-grid-table th {
       background: #f1f5f9;
       font-weight: 600;
+      line-height: 1.2;
+    }
+    .cefr-grid-table tbody th {
+      text-align: left;
+    }
+    .cefr-skill-label {
+      display: none;
+    }
+    .cefr-scale-note {
+      margin-top: 5px;
+      color: var(--text-muted);
+      font-size: 7pt;
+      line-height: 1.35;
     }
     ` : ''}
 
@@ -364,6 +393,50 @@ export function renderCvHtml(profile, options = {}) {
         padding-right: 0;
         padding-bottom: 12px;
       }
+      .cefr-grid-table {
+        display: block;
+        table-layout: auto;
+      }
+      .cefr-grid-table thead,
+      .cefr-grid-table tbody {
+        display: block;
+      }
+      .cefr-grid-table thead {
+        display: none;
+      }
+      .cefr-grid-table tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 4px;
+      }
+      .cefr-grid-table tbody tr + tr {
+        margin-top: 8px;
+      }
+      .cefr-grid-table tbody th[scope="row"] {
+        grid-column: 1 / -1;
+        width: auto;
+        padding: 7px;
+        background: #f1f5f9;
+      }
+      .cefr-grid-table tbody td {
+        display: flex;
+        width: auto;
+        min-width: 0;
+        align-items: center;
+        justify-content: space-between;
+        gap: 6px;
+        text-align: left;
+      }
+      .cefr-grid-table tbody td[colspan] {
+        grid-column: 1 / -1;
+        display: block;
+      }
+      .cefr-grid-table .cefr-skill-label {
+        display: inline;
+        font-size: 6.5pt;
+        font-weight: 600;
+        line-height: 1.2;
+      }
       ` : ''}
       .cv-ref-grid {
         grid-template-columns: 1fr;
@@ -414,46 +487,38 @@ export function renderCvHtml(profile, options = {}) {
 
     ${isEuropass ? `
     <!-- Europass Structured Two-Column View -->
+    <section class="cv-section-block europass-languages-block">
+      <h2 class="cv-section-title">Languages</h2>
+      <table class="cefr-grid-table" aria-label="CEFR language proficiency">
+        <thead>
+          <tr>
+            <th scope="col">Language</th>
+            <th scope="col">Listening</th>
+            <th scope="col">Reading</th>
+            <th scope="col">Spoken interaction</th>
+            <th scope="col">Spoken production</th>
+            <th scope="col">Writing</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${languages.length ? languages.map((lang) => `
+          <tr>
+            <th scope="row"><strong>${escapeHtml(lang.name || lang.language || '')}</strong></th>
+            <td><span class="cefr-skill-label">Listening</span>${languageLevel(lang, ['listening', 'listen'])}</td>
+            <td><span class="cefr-skill-label">Reading</span>${languageLevel(lang, ['reading', 'read'])}</td>
+            <td><span class="cefr-skill-label">Spoken interaction</span>${languageLevel(lang, ['spokenInteraction', 'speakInteraction', 'speak'])}</td>
+            <td><span class="cefr-skill-label">Spoken production</span>${languageLevel(lang, ['spokenProduction', 'speakProduction', 'speak'])}</td>
+            <td><span class="cefr-skill-label">Writing</span>${languageLevel(lang, ['writing', 'write'])}</td>
+          </tr>`).join('') : `
+          <tr>
+            <td colspan="6" style="color: var(--text-muted);">No language proficiency entered. Add languages in the Visual Editor.</td>
+          </tr>`}
+        </tbody>
+      </table>
+      <p class="cefr-scale-note">CEFR: A1-A2 basic, B1-B2 independent, C1-C2 proficient.</p>
+    </section>
     <div class="europass-grid-layout">
       <aside class="europass-side-col">
-        <section class="cv-section-block">
-          <h2 class="cv-section-title">Languages</h2>
-          <table class="cefr-grid-table">
-            <thead>
-              <tr>
-                <th>Language</th>
-                <th>Listen</th>
-                <th>Read</th>
-                <th>Speak</th>
-              </tr>
-            </thead>
-            <tbody>
-              ${isDemoMode ? `
-              <tr>
-                <td><strong>Bengali</strong></td>
-                <td>C2</td>
-                <td>C2</td>
-                <td>C2</td>
-              </tr>
-              <tr>
-                <td><strong>English</strong></td>
-                <td>C1</td>
-                <td>C1</td>
-                <td>B2</td>
-              </tr>` : (Array.isArray(profile.languages) && profile.languages.length ? profile.languages.map((lang) => `
-              <tr>
-                <td><strong>${escapeHtml(lang.name || '')}</strong></td>
-                <td>${escapeHtml(lang.listen || '')}</td>
-                <td>${escapeHtml(lang.read || '')}</td>
-                <td>${escapeHtml(lang.speak || '')}</td>
-              </tr>`).join('') : `
-              <tr>
-                <td colspan="4" style="color: var(--text-muted);">Add languages in Visual Editor</td>
-              </tr>`)}
-            </tbody>
-          </table>
-        </section>
-
         <section class="cv-section-block">
           <h2 class="cv-section-title">Digital Skills</h2>
           <ul class="cv-entry-bullets" style="margin-left: 14px;">

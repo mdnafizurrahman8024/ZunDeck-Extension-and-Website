@@ -72,6 +72,7 @@ export function createDefaultProfile() {
         icon: 'fa-graduation-cap'
       }
     ],
+    languages: [],
     updates: [],
     research: [],
     projects: [],
@@ -286,6 +287,7 @@ export function cloneDesignWithBlankData(sourceProfile, overrides = {}) {
     },
     metrics: [],
     education: [],
+    languages: [],
     updates: [],
     research: [],
     projects: [],
@@ -398,6 +400,7 @@ export function normalizeProfile(raw) {
     links: { ...base.links, ...(raw.links || {}) },
     metrics: Array.isArray(raw.metrics) ? raw.metrics : base.metrics,
     education: Array.isArray(raw.education) ? raw.education : base.education,
+    languages: Array.isArray(raw.languages) ? raw.languages : base.languages,
     updates: Array.isArray(raw.updates) ? raw.updates : (Array.isArray(raw.recentUpdates) ? raw.recentUpdates : base.updates),
     research: Array.isArray(raw.research) ? raw.research : (Array.isArray(raw.scientificResearch) ? raw.scientificResearch : base.research),
     projects: Array.isArray(raw.projects) ? raw.projects : (Array.isArray(raw.softwareProjects) ? raw.softwareProjects : base.projects),

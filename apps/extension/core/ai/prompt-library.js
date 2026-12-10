@@ -433,20 +433,20 @@ export const PROMPT_LIBRARY = [
     "id": "ats-europass-grid",
     "category": "corporate",
     "categoryLabel": "ATS CV & Resume",
-    "title": "Europass Academic CV with CEFR Language Grid",
-    "summary": "Configure official Europass template with structured CEFR self-assessment table and EU academic sections.",
+    "title": "Europass-Compatible Academic CV with CEFR Language Grid",
+    "summary": "Configure the Europass-compatible academic CV with an editable five-skill CEFR matrix and European academic sections.",
     "role": "European Academic Mobility Coordinator",
-    "objective": "Prepare a compliant European CV adhering to the official Europass layout and CEFR language framework.",
+    "objective": "Prepare a clear European-style academic CV using the CEFR language framework without claiming it is an official Europass document.",
     "commands": [
       "Switch CV template to cv-acad-europass.",
-      "Include official CEFR language self-assessment grid (Listening, Reading, Spoken Interaction, Production, Writing).",
+      "Use the CEFR language grid for Listening, Reading, Spoken Interaction, Spoken Production, and Writing.",
       "Format academic appointments and clinical qualifications with European date formats (DD/MM/YYYY)."
     ],
     "designSpecs": {
       "templateId": "cv-acad-europass"
     },
     "securityRules": "Strictly adhere to CEFR levels (A1 through C2) without exaggerated ratings.",
-    "prompt": "[ROLE]\nEuropean Academic Mobility Coordinator\n\n[OBJECTIVE]\nPrepare a compliant European CV adhering to the official Europass layout and CEFR language framework.\n\n[COMMANDS]\n1. Switch CV template to cv-acad-europass.\n2. Include official CEFR language self-assessment grid (Listening, Reading, Spoken Interaction, Production, Writing).\n3. Format academic appointments and clinical qualifications with European date formats (DD/MM/YYYY).\n\n[DESIGN SPECS]\n- Clean minimal styling with deliberate spacing.\n\n[SECURITY & PRIVACY]\n- Strictly adhere to CEFR levels (A1 through C2) without exaggerated ratings."
+    "prompt": "[ROLE]\nEuropean Academic Mobility Coordinator\n\n[OBJECTIVE]\nPrepare a clear European-style academic CV using the CEFR language framework without claiming it is an official Europass document.\n\n[COMMANDS]\n1. Switch CV template to cv-acad-europass.\n2. Use the CEFR language grid for Listening, Reading, Spoken Interaction, Spoken Production, and Writing.\n3. Format academic appointments and clinical qualifications with European date formats (DD/MM/YYYY).\n\n[DESIGN SPECS]\n- Clean minimal styling with deliberate spacing.\n\n[SECURITY & PRIVACY]\n- Strictly adhere to CEFR levels (A1 through C2) without exaggerated ratings."
   },
   {
     "id": "ats-clinical-vet-lead",

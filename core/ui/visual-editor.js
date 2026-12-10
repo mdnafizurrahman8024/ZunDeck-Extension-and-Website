@@ -35,6 +35,15 @@ const CV_TOGGLE_SECTIONS = [
   { key: 'references', label: 'References' }
 ];
 
+const CEFR_LEVEL_OPTIONS = [
+  { value: 'A1', label: 'A1 - Basic user' },
+  { value: 'A2', label: 'A2 - Basic user' },
+  { value: 'B1', label: 'B1 - Independent user' },
+  { value: 'B2', label: 'B2 - Independent user' },
+  { value: 'C1', label: 'C1 - Proficient user' },
+  { value: 'C2', label: 'C2 - Proficient user' }
+];
+
 function renderBadgeSelectHtml(collection, idx, currentBadge) {
   const options = BADGE_PRESETS.map((p) => {
     const selected = currentBadge === p.label ? 'selected' : '';
@@ -294,6 +303,9 @@ export class VisualEditorController {
           <button type="button" class="ve-tab-btn ${this.activeTab === 'education' ? 'active' : ''}" data-ve-tab="education">
             <i class="fa-solid fa-graduation-cap"></i> <span>Education</span>
           </button>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'languages' ? 'active' : ''}" data-ve-tab="languages">
+            <i class="fa-solid fa-language"></i> <span>Languages</span>
+          </button>
           <button type="button" class="ve-tab-btn ${this.activeTab === 'research' ? 'active' : ''}" data-ve-tab="research">
             <i class="fa-solid fa-flask-vial"></i> <span>Research</span>
           </button>
@@ -356,6 +368,8 @@ export class VisualEditorController {
         return this.renderProjectsPane();
       case 'education':
         return this.renderEducationPane();
+      case 'languages':
+        return this.renderLanguagesPane();
       case 'certifications':
         return this.renderCertificationsPane();
       case 'media':
@@ -898,6 +912,71 @@ export class VisualEditorController {
         </div>
         <div class="ve-items-list" id="education-list-container">
           ${listHtml || '<p class="empty-hint">No education records added yet. Click "+ Add Degree" above.</p>'}
+        </div>
+      </div>
+    `;
+  }
+
+  renderLanguagesPane() {
+    const languages = Array.isArray(this.profile.languages) ? this.profile.languages : [];
+    const proficiencyFields = [
+      { field: 'listening', legacyFields: ['listen'], label: 'Listening' },
+      { field: 'reading', legacyFields: ['read'], label: 'Reading' },
+      { field: 'spokenInteraction', legacyFields: ['speakInteraction', 'speak'], label: 'Spoken interaction' },
+      { field: 'spokenProduction', legacyFields: ['speakProduction', 'speak'], label: 'Spoken production' },
+      { field: 'writing', legacyFields: ['write'], label: 'Writing' }
+    ];
+    const renderLevelSelect = (language, idx, field) => {
+      const currentLevel = language[field.field]
+        || field.legacyFields.map((legacyField) => language[legacyField]).find(Boolean)
+        || '';
+      const options = CEFR_LEVEL_OPTIONS.map((level) => `
+        <option value="${level.value}" ${currentLevel === level.value ? 'selected' : ''}>${level.label}</option>
+      `).join('');
+      const languageLabel = language.name || `Language ${idx + 1}`;
+      return `
+        <label class="form-label">
+          ${field.label}
+          <select class="form-select" data-edit-collection="languages" data-index="${idx}" data-field="${field.field}" aria-label="${escapeHtml(languageLabel)} - ${field.label} level">
+            <option value="">Not stated</option>
+            ${options}
+          </select>
+        </label>
+      `;
+    };
+    const listHtml = languages.map((language, idx) => `
+      <div class="ve-item-card" data-drag-item="languages" data-index="${idx}" draggable="true">
+        <div class="ve-item-header">
+          <div class="item-title-wrap">
+            <span class="item-title">${escapeHtml(language.name || 'Language')}</span>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn-icon-danger" data-action="delete-language" data-index="${idx}" title="Delete language">
+              <i class="fa-solid fa-trash-can"></i>
+            </button>
+          </div>
+        </div>
+        <div class="form-grid-2" style="margin-top:8px;">
+          <label class="form-label">
+            Language
+            <input type="text" class="form-input" data-edit-collection="languages" data-index="${idx}" data-field="name" value="${escapeHtml(language.name || '')}" placeholder="e.g. English">
+          </label>
+          ${proficiencyFields.map((field) => renderLevelSelect(language, idx, field)).join('')}
+        </div>
+      </div>
+    `).join('\n');
+
+    return `
+      <div class="ve-section-pane">
+        <div class="pane-header-with-actions">
+          <div>
+            <h3>Languages &amp; CEFR Proficiency</h3>
+            <p>Enter only levels you can support. Leave any unassessed skill as "Not stated".</p>
+          </div>
+          <button type="button" class="btn-sm btn-primary" id="btn-add-language"><i class="fa-solid fa-plus"></i> Add language</button>
+        </div>
+        <div class="ve-items-list" id="languages-list-container">
+          ${listHtml || '<p class="empty-hint">No languages added. Add a language and enter its CEFR levels.</p>'}
         </div>
       </div>
     `;
@@ -1969,6 +2048,35 @@ export class VisualEditorController {
           const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
           if (idx >= 0 && this.profile.education) {
             this.profile.education.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+    }
+
+    if (this.activeTab === 'languages') {
+      this._bindCollectionEditors('languages', '#languages-list-container');
+      this.container.querySelector('#btn-add-language')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.profile.languages = Array.isArray(this.profile.languages) ? this.profile.languages : [];
+        this.profile.languages.push({
+          name: '',
+          listening: '',
+          reading: '',
+          spokenInteraction: '',
+          spokenProduction: '',
+          writing: ''
+        });
+        this.notifyChange();
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-language"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+          if (idx >= 0 && this.profile.languages) {
+            this.profile.languages.splice(idx, 1);
             this.notifyChange();
             this.render();
           }

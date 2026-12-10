@@ -9,6 +9,7 @@ test('createDefaultProfile produces a valid ZunProfileV1 object', () => {
   assert.ok(profile.identity.fullName);
   assert.ok(profile.links);
   assert.ok(Array.isArray(profile.metrics));
+  assert.ok(Array.isArray(profile.languages));
   assert.ok(profile.displayConfig);
 
   const result = validateProfile(profile);
@@ -27,6 +28,7 @@ test('normalizeProfile handles empty inputs and hydrates fallback', () => {
   const normalized = normalizeProfile(null);
   assert.equal(normalized.schemaVersion, 'ZunProfileV1');
   assert.ok(normalized.identity.fullName);
+  assert.deepEqual(normalized.languages, []);
 });
 
 test('mother-fallback.json adheres strictly to ZunProfileV1 schema', () => {
