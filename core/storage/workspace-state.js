@@ -3,7 +3,7 @@ import { cloneDesignWithBlankData, normalizeProfile } from '../schema/profile-sc
 import { getTemplateById } from '../templates/portfolio-catalog.js';
 import { getCvTemplateById } from '../templates/cv-catalog.js';
 import { getCvProfiles } from '../engines/cv-profile-manager.js';
-import { savePrivateVault, saveWorkspace } from './vault-storage.js';
+import { updatePrivateVault, updateWorkspace } from './vault-storage.js';
 
 function cloneObj(obj) {
   return obj ? JSON.parse(JSON.stringify(obj)) : obj;
@@ -232,8 +232,8 @@ export class WorkspaceStateStore {
         };
 
         if (action.persist !== false) {
-          savePrivateVault({ profile: blank, isCustom: true }).catch(() => {});
-          saveWorkspace({
+          updatePrivateVault({ profile: blank, isCustom: true }).catch(() => {});
+          updateWorkspace({
             activeProfile: blank,
             activeTemplates: { portfolio: targetPortId, cv: targetCvId }
           }).catch(() => {});
@@ -255,7 +255,7 @@ export class WorkspaceStateStore {
           activeTemplateId: this.state.studioMode === 'cv' ? cvId : portId
         };
         if (action.persist !== false) {
-          savePrivateVault({ profile: demoProfile, isCustom: false }).catch(() => {});
+          updatePrivateVault({ profile: demoProfile, isCustom: false }).catch(() => {});
         }
         break;
       }

@@ -7,6 +7,13 @@ import { fileURLToPath } from 'node:url';
 import { cloneDesignWithBlankData, validateProfile } from '../core/schema/profile-schema.js';
 import { getMotherShowcaseFallback } from '../core/data/mother-showcase.js';
 import { renderPortfolioHtml } from '../core/engines/portfolio-engine.js';
+import { WorkspaceStateStore } from '../core/storage/workspace-state.js';
+import {
+  loadPrivateVault,
+  savePrivateVault,
+  loadWorkspace,
+  saveWorkspace
+} from '../core/storage/vault-storage.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -31,6 +38,7 @@ describe('Part-14: Interactive View-Only Live Demo & Blank-Data Design Clone', (
 
     // Collections completely emptied
     assert.deepStrictEqual(blankClone.education, [], 'education array is empty');
+    assert.deepStrictEqual(blankClone.workExperience, [], 'work experience array is empty');
     assert.deepStrictEqual(blankClone.research, [], 'research array is empty');
     assert.deepStrictEqual(blankClone.projects, [], 'projects array is empty');
     assert.deepStrictEqual(blankClone.publications, [], 'publications array is empty');
@@ -54,7 +62,46 @@ describe('Part-14: Interactive View-Only Live Demo & Blank-Data Design Clone', (
     assert.ok(validation.valid, `Blank clone passes schema validation: ${JSON.stringify(validation.errors)}`);
   });
 
-  it('2. Live Demo Mode injects anti-copy CSS, anti-copy JS, and toast notification', () => {
+  it('2. cloning a workspace preserves private vault data and unrelated workspace state', async () => {
+    const previousVault = await loadPrivateVault();
+    const previousWorkspace = await loadWorkspace();
+    const privateNote = { id: 'preserve-note', title: 'Keep this note', content: 'Preserve this private data.' };
+    const workspaceMeta = {
+      ...previousWorkspace,
+      cvProfiles: [{ id: 'preserve-cv' }],
+      activeLetterDrafts: [{ id: 'preserve-letter' }],
+      activeTemplates: { portfolio: 'keep-portfolio', cv: 'keep-cv' }
+    };
+
+    try {
+      await savePrivateVault({
+        ...previousVault,
+        keys: { ...previousVault.keys, gemini: 'preserve-test-value' },
+        ideaNotes: [privateNote]
+      });
+      await saveWorkspace(workspaceMeta);
+
+      const store = new WorkspaceStateStore({ profile: originalProfile, isDemoMode: true });
+      store.dispatch({ type: 'CLONE_DESIGN_TO_BLANK', switchToEditor: false });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      const savedVault = await loadPrivateVault();
+      const savedWorkspace = await loadWorkspace();
+      assert.equal(savedVault.keys.gemini, 'preserve-test-value');
+      assert.deepStrictEqual(savedVault.ideaNotes, [privateNote]);
+      assert.deepStrictEqual(savedWorkspace.cvProfiles, workspaceMeta.cvProfiles);
+      assert.deepStrictEqual(savedWorkspace.activeLetterDrafts, workspaceMeta.activeLetterDrafts);
+      assert.deepStrictEqual(savedWorkspace.activeTemplates, {
+        portfolio: originalProfile.displayConfig?.portfolioTemplateId || 'acad-flagship',
+        cv: originalProfile.displayConfig?.cvTemplateId || 'cv-acad-flagship'
+      });
+    } finally {
+      await savePrivateVault(previousVault);
+      await saveWorkspace(previousWorkspace);
+    }
+  });
+
+  it('3. Live Demo Mode injects anti-copy CSS, anti-copy JS, and toast notification', () => {
     const demoHtml = renderPortfolioHtml(originalProfile, {
       templateId: 'acad-flagship',
       theme: 'dark',
@@ -79,7 +126,7 @@ describe('Part-14: Interactive View-Only Live Demo & Blank-Data Design Clone', (
     assert.ok(demoHtml.includes('card-perimeter-gradient'), 'Renders animated gradient border element');
   });
 
-  it('3. User workspace mode (isDemoMode: false) allows full interaction without anti-copy locks', () => {
+  it('4. User workspace mode (isDemoMode: false) allows full interaction without anti-copy locks', () => {
     const userHtml = renderPortfolioHtml(originalProfile, {
       templateId: 'acad-flagship',
       theme: 'dark',
@@ -90,7 +137,7 @@ describe('Part-14: Interactive View-Only Live Demo & Blank-Data Design Clone', (
     assert.ok(!userHtml.includes('demo-anti-copy-toast'), 'User workspace does not have demo protection toast');
   });
 
-  it('4. Visual Editor has Sections Manager with Add, Reorder, Hide, and Delete controls', () => {
+  it('5. Visual Editor has Sections Manager with Add, Reorder, Hide, and Delete controls', () => {
     const veJs = fs.readFileSync(path.join(ROOT_DIR, 'core/ui/visual-editor.js'), 'utf8');
 
     assert.ok(veJs.includes('renderSectionsManagerPane'), 'Contains renderSectionsManagerPane method');
@@ -101,7 +148,7 @@ describe('Part-14: Interactive View-Only Live Demo & Blank-Data Design Clone', (
     assert.ok(veJs.includes('id="select-add-section"'), 'Contains add section dropdown');
   });
 
-  it('5. Web Companion includes Mother Live Sync popover, zero black gap, and pointer-event safe resizer', () => {
+  it('6. Web Companion includes Mother Live Sync popover, zero black gap, and pointer-event safe resizer', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/index.html'), 'utf8');
     const appCss = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/css/app.css'), 'utf8');
     const mainJs = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/js/main.js'), 'utf8');

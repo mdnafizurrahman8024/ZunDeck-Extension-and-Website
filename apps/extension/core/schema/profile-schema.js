@@ -72,6 +72,7 @@ export function createDefaultProfile() {
         icon: 'fa-graduation-cap'
       }
     ],
+    workExperience: [],
     languages: [],
     updates: [],
     research: [],
@@ -166,7 +167,7 @@ export function createDefaultProfile() {
         name: 'Flagship Academic & Research CV (ATS)',
         targetRole: 'Academic Scholar & DVM Researcher',
         templateId: 'cv-acad-flagship',
-        includedSections: ['education', 'research', 'publications', 'projects', 'certifications', 'leadership', 'references'],
+        includedSections: ['education', 'experience', 'research', 'publications', 'projects', 'certifications', 'leadership', 'references'],
         itemOverrides: {}
       },
       {
@@ -174,7 +175,7 @@ export function createDefaultProfile() {
         name: 'Erasmus Mundus / Europass Academic CV',
         targetRole: 'Graduate Research Candidate',
         templateId: 'cv-acad-europass',
-        includedSections: ['education', 'research', 'publications', 'skills', 'certifications', 'languages', 'references'],
+        includedSections: ['education', 'experience', 'research', 'publications', 'skills', 'certifications', 'languages', 'references'],
         itemOverrides: {}
       },
       {
@@ -182,7 +183,7 @@ export function createDefaultProfile() {
         name: '1-Page ATS Software & HealthTech Resume',
         targetRole: 'Computational Biologist / Full-Stack Engineer',
         templateId: 'cv-corp-ats-gold',
-        includedSections: ['skills', 'projects', 'research', 'education'],
+        includedSections: ['skills', 'projects', 'research', 'education', 'experience'],
         itemOverrides: {}
       }
     ]
@@ -287,6 +288,7 @@ export function cloneDesignWithBlankData(sourceProfile, overrides = {}) {
     },
     metrics: [],
     education: [],
+    workExperience: [],
     languages: [],
     updates: [],
     research: [],
@@ -381,7 +383,7 @@ export function cloneDesignWithBlankData(sourceProfile, overrides = {}) {
         name: 'My Primary CV (ATS)',
         targetRole: 'Target Role',
         templateId: cvTplId,
-        includedSections: ['education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'],
+        includedSections: ['education', 'experience', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'],
         itemOverrides: {}
       }
     ]
@@ -400,6 +402,7 @@ export function normalizeProfile(raw) {
     links: { ...base.links, ...(raw.links || {}) },
     metrics: Array.isArray(raw.metrics) ? raw.metrics : base.metrics,
     education: Array.isArray(raw.education) ? raw.education : base.education,
+    workExperience: Array.isArray(raw.workExperience) ? raw.workExperience : base.workExperience,
     languages: Array.isArray(raw.languages) ? raw.languages : base.languages,
     updates: Array.isArray(raw.updates) ? raw.updates : (Array.isArray(raw.recentUpdates) ? raw.recentUpdates : base.updates),
     research: Array.isArray(raw.research) ? raw.research : (Array.isArray(raw.scientificResearch) ? raw.scientificResearch : base.research),

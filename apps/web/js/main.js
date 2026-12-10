@@ -33,7 +33,7 @@ import {
   sendNoteToTarget,
   formatNoteDate
 } from '../../../core/ui/notes-scratchpad.js';
-import { loadPrivateVault, savePrivateVault, workspaceStore } from '../../../core/storage/index.js';
+import { loadPrivateVault, savePrivateVault, updatePrivateVault, workspaceStore } from '../../../core/storage/index.js';
 import { DEMO_LOCK_MESSAGE } from '../../../core/security/demo-lock.js';
 import { getPreviewPrintBridgeScript, PREVIEW_PRINT_MESSAGE } from '../../../core/security/preview-bridge.js';
 import { VisualEditorController } from '../../../core/ui/visual-editor.js';
@@ -719,7 +719,7 @@ function initCaptureWorkspace() {
             merged.meta.isCustomWorkspace = true;
             merged.meta.isDemoMode = false;
             workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: merged, isDemoMode: false });
-            savePrivateVault({ profile: merged, isCustom: true }).catch(() => {});
+            updatePrivateVault({ profile: merged, isCustom: true }).catch(() => {});
           }
         });
         review.show();
@@ -870,7 +870,7 @@ function initVibeWorkspace() {
         updated.meta.isCustomWorkspace = true;
         updated.meta.isDemoMode = false;
         workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: updated, isDemoMode: false });
-        savePrivateVault({ profile: updated, isCustom: true }).catch(() => {});
+        updatePrivateVault({ profile: updated, isCustom: true }).catch(() => {});
         const nextPreviewMode = meta?.toolUsed === 'tailor_cv_profile' ? 'cv' : null;
         setVibeLivePreviewOpen(true, {
           activityStage: 'done',

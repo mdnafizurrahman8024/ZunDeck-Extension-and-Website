@@ -35,6 +35,34 @@ test('renderCvHtml renders successfully for every one of the 30 templates', () =
   }
 });
 
+test('Work Experience is available in all templates and respects per-CV section toggles', () => {
+  const profile = {
+    ...fallbackData,
+    workExperience: [{
+      position: 'Research Associate',
+      employer: 'Northstar Institute',
+      location: 'Berlin, Germany',
+      period: '2022 – Present',
+      summary: 'Led field studies and reported measurable outcomes.'
+    }]
+  };
+
+  for (const tpl of CV_CATALOG) {
+    assert.ok(tpl.sections.includes('experience'), `${tpl.id} should support Work Experience`);
+    const html = renderCvHtml(profile, { templateId: tpl.id, showQr: false });
+    assert.ok(html.includes('Professional Experience'), `${tpl.id} should render the section`);
+    assert.ok(html.includes('Research Associate'), `${tpl.id} should render the position`);
+    assert.ok(html.includes('Northstar Institute'), `${tpl.id} should render the employer`);
+  }
+
+  const hidden = renderCvHtml(profile, {
+    templateId: 'cv-acad-europass',
+    includedSections: CV_CATALOG[1].sections.filter((section) => section !== 'experience'),
+    showQr: false
+  });
+  assert.ok(!hidden.includes('Professional Experience'));
+});
+
 test('cv-acad-flagship faithfully renders verified links, dates and publications', () => {
   const html = renderCvHtml(fallbackData, { templateId: 'cv-acad-flagship', showQr: true });
   assert.ok(html.includes('Academic Background'));
@@ -134,6 +162,8 @@ test('Multi-CV Profile Manager supports profile creation, sync and pull', () => 
   const profile = { ...fallbackData };
   const initialProfiles = getCvProfiles(profile);
   assert.ok(initialProfiles.length >= 3);
+  assert.equal(initialProfiles[0].includedSections.includes('experience'), false, 'existing section selections are preserved');
+  assert.ok(getCvProfiles({ cvProfiles: [] })[0].includedSections.includes('experience'));
 
   const created = createCvProfile(profile, {
     name: 'Doctoral Fellowship 2027',
@@ -141,6 +171,7 @@ test('Multi-CV Profile Manager supports profile creation, sync and pull', () => 
     templateId: 'cv-acad-phd'
   });
   assert.equal(created.name, 'Doctoral Fellowship 2027');
+  assert.ok(created.includedSections.includes('experience'));
 
   const afterSync = syncCvToMaster(profile, created.id, {
     identity: { ...profile.identity, shortName: 'Nafizur' }

@@ -19,6 +19,7 @@ export function renderCvHtml(profile, options = {}) {
   const identity = profile.identity || {};
   const links = profile.links || {};
   const education = Array.isArray(profile.education) ? profile.education : [];
+  const workExperience = Array.isArray(profile.workExperience) ? profile.workExperience : [];
   const languages = Array.isArray(profile.languages) ? profile.languages : [];
   const research = Array.isArray(profile.research) ? profile.research : [];
   const publications = Array.isArray(profile.publications) ? profile.publications : [];
@@ -37,7 +38,7 @@ export function renderCvHtml(profile, options = {}) {
 
   // Filter sections if specified by a multi-CV profile
   const includedSections = options.includedSections || template.sections || [
-    'education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
+    'education', 'experience', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
   ];
   const isSecActive = (secKey) => includedSections.includes(secKey);
   const languageLevel = (language, fields) => {
@@ -557,6 +558,22 @@ export function renderCvHtml(profile, options = {}) {
                 ${edu.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
               </ul>
             ` : ''}
+          </div>
+        `).join('')}
+      </section>
+    ` : ''}
+
+    ${isSecActive('experience') && workExperience.length ? `
+      <section class="cv-section-block">
+        <h2 class="cv-section-title">Professional Experience</h2>
+        ${workExperience.map((entry) => `
+          <div class="cv-entry-item">
+            <div class="cv-entry-header">
+              <span class="cv-entry-title">${escapeHtml(entry.position || '')}</span>
+              <span class="cv-entry-date">${escapeHtml(entry.period || '')}</span>
+            </div>
+            ${entry.employer || entry.location ? `<div class="cv-entry-sub">${escapeHtml([entry.employer, entry.location].filter(Boolean).join(', '))}</div>` : ''}
+            ${entry.summary ? `<div class="cv-entry-desc">${escapeHtml(entry.summary)}</div>` : ''}
           </div>
         `).join('')}
       </section>

@@ -27,7 +27,7 @@ export const CV_CATALOG = [
       hasQr: true,
       margins: 'compact'
     },
-    sections: ['education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references']
+    sections: ['education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references', 'experience']
   },
   {
     id: 'cv-acad-europass',
@@ -47,7 +47,7 @@ export const CV_CATALOG = [
       hasQr: true,
       cefrGrid: true
     },
-    sections: ['education', 'research', 'publications', 'skills', 'languages', 'training', 'references']
+    sections: ['education', 'research', 'publications', 'skills', 'languages', 'training', 'references', 'experience']
   },
   {
     id: 'cv-acad-undergrad',
@@ -63,7 +63,7 @@ export const CV_CATALOG = [
       dividerColor: '#bae6fd',
       headerAlignment: 'left'
     },
-    sections: ['education', 'research', 'skills', 'projects', 'training', 'leadership']
+    sections: ['education', 'research', 'skills', 'projects', 'training', 'leadership', 'experience']
   },
   {
     id: 'cv-acad-masters',
@@ -79,7 +79,7 @@ export const CV_CATALOG = [
       dividerColor: '#a7f3d0',
       headerAlignment: 'left'
     },
-    sections: ['education', 'research', 'publications', 'skills', 'training', 'references']
+    sections: ['education', 'research', 'publications', 'skills', 'training', 'references', 'experience']
   },
   {
     id: 'cv-acad-phd',
@@ -95,7 +95,7 @@ export const CV_CATALOG = [
       dividerColor: '#99f6e4',
       headerAlignment: 'center'
     },
-    sections: ['education', 'publications', 'research', 'projects', 'training', 'references']
+    sections: ['education', 'publications', 'research', 'projects', 'training', 'references', 'experience']
   },
   {
     id: 'cv-acad-postdoc',
@@ -111,7 +111,7 @@ export const CV_CATALOG = [
       dividerColor: '#bfdbfe',
       headerAlignment: 'left'
     },
-    sections: ['research', 'publications', 'education', 'leadership', 'training', 'references']
+    sections: ['research', 'publications', 'education', 'leadership', 'training', 'references', 'experience']
   },
   {
     id: 'cv-acad-faculty',
@@ -127,7 +127,7 @@ export const CV_CATALOG = [
       dividerColor: '#374151',
       headerAlignment: 'center'
     },
-    sections: ['education', 'publications', 'research', 'leadership', 'training', 'references']
+    sections: ['education', 'publications', 'research', 'leadership', 'training', 'references', 'experience']
   },
   {
     id: 'cv-acad-clinical',
@@ -143,7 +143,7 @@ export const CV_CATALOG = [
       dividerColor: '#a5f3fc',
       headerAlignment: 'left'
     },
-    sections: ['education', 'skills', 'research', 'training', 'leadership', 'references']
+    sections: ['education', 'skills', 'research', 'training', 'leadership', 'references', 'experience']
   },
   {
     id: 'cv-acad-biosketch',
@@ -159,7 +159,7 @@ export const CV_CATALOG = [
       dividerColor: '#64748b',
       headerAlignment: 'left'
     },
-    sections: ['education', 'research', 'publications', 'training', 'awards']
+    sections: ['education', 'research', 'publications', 'training', 'awards', 'experience']
   },
   {
     id: 'cv-acad-latex',
@@ -175,7 +175,7 @@ export const CV_CATALOG = [
       dividerColor: '#000000',
       headerAlignment: 'center'
     },
-    sections: ['education', 'research', 'publications', 'projects', 'training', 'references']
+    sections: ['education', 'research', 'publications', 'projects', 'training', 'references', 'experience']
   },
 
   // --------------------------------------------------------------------------
@@ -195,7 +195,7 @@ export const CV_CATALOG = [
       dividerColor: '#cbd5e1',
       headerAlignment: 'left'
     },
-    sections: ['education', 'research', 'projects', 'skills', 'certifications']
+    sections: ['education', 'research', 'projects', 'skills', 'certifications', 'experience']
   },
   {
     id: 'cv-corp-eu-modern',
@@ -211,7 +211,7 @@ export const CV_CATALOG = [
       dividerColor: '#e2e8f0',
       hasPhoto: true
     },
-    sections: ['skills', 'education', 'research', 'projects', 'training']
+    sections: ['skills', 'education', 'research', 'projects', 'training', 'experience']
   },
   {
     id: 'cv-corp-fresh-grad',
@@ -227,7 +227,7 @@ export const CV_CATALOG = [
       dividerColor: '#e2e8f0',
       headerAlignment: 'left'
     },
-    sections: ['education', 'skills', 'projects', 'research', 'training']
+    sections: ['education', 'skills', 'projects', 'research', 'training', 'experience']
   },
   {
     id: 'cv-corp-operations',
@@ -242,7 +242,7 @@ export const CV_CATALOG = [
       primaryColor: '#1e293b',
       dividerColor: '#cbd5e1'
     },
-    sections: ['research', 'leadership', 'projects', 'skills', 'education']
+    sections: ['research', 'leadership', 'projects', 'skills', 'education', 'experience']
   },
   {
     id: 'cv-corp-consulting',
@@ -257,7 +257,7 @@ export const CV_CATALOG = [
       primaryColor: '#1e3a8a',
       dividerColor: '#93c5fd'
     },
-    sections: ['research', 'projects', 'education', 'skills', 'training']
+    sections: ['research', 'projects', 'education', 'skills', 'training', 'experience']
   },
   {
     id: 'cv-corp-finance',
@@ -273,7 +273,7 @@ export const CV_CATALOG = [
       dividerColor: '#047857',
       headerAlignment: 'center'
     },
-    sections: ['education', 'research', 'skills', 'training', 'projects']
+    sections: ['education', 'research', 'skills', 'training', 'projects', 'experience']
   },
   {
     id: 'cv-corp-marketing',
@@ -288,7 +288,7 @@ export const CV_CATALOG = [
       primaryColor: '#c026d3',
       dividerColor: '#f5d0fe'
     },
-    sections: ['projects', 'skills', 'research', 'education']
+    sections: ['projects', 'skills', 'research', 'education', 'experience']
   },
   {
     id: 'cv-corp-ngo-un',
@@ -303,7 +303,7 @@ export const CV_CATALOG = [
       primaryColor: '#0284c7',
       dividerColor: '#38bdf8'
     },
-    sections: ['research', 'leadership', 'education', 'training', 'references']
+    sections: ['research', 'leadership', 'education', 'training', 'references', 'experience']
   },
   {
     id: 'cv-corp-career-switcher',
@@ -318,7 +318,7 @@ export const CV_CATALOG = [
       primaryColor: '#0f172a',
       dividerColor: '#e2e8f0'
     },
-    sections: ['skills', 'projects', 'training', 'research', 'education']
+    sections: ['skills', 'projects', 'training', 'research', 'education', 'experience']
   },
   {
     id: 'cv-corp-executive',
@@ -333,7 +333,7 @@ export const CV_CATALOG = [
       primaryColor: '#0f172a',
       dividerColor: '#64748b'
     },
-    sections: ['leadership', 'research', 'projects', 'education', 'references']
+    sections: ['leadership', 'research', 'projects', 'education', 'references', 'experience']
   },
 
   // --------------------------------------------------------------------------
@@ -352,7 +352,7 @@ export const CV_CATALOG = [
       primaryColor: '#2563eb',
       dividerColor: '#bfdbfe'
     },
-    sections: ['skills', 'projects', 'research', 'education', 'training']
+    sections: ['skills', 'projects', 'research', 'education', 'training', 'experience']
   },
   {
     id: 'cv-tech-ai-ml',
@@ -367,7 +367,7 @@ export const CV_CATALOG = [
       primaryColor: '#7c3aed',
       dividerColor: '#ddd6fe'
     },
-    sections: ['projects', 'research', 'publications', 'skills', 'education']
+    sections: ['projects', 'research', 'publications', 'skills', 'education', 'experience']
   },
   {
     id: 'cv-tech-data-analytics',
@@ -382,7 +382,7 @@ export const CV_CATALOG = [
       primaryColor: '#059669',
       dividerColor: '#a7f3d0'
     },
-    sections: ['skills', 'projects', 'research', 'education', 'training']
+    sections: ['skills', 'projects', 'research', 'education', 'training', 'experience']
   },
   {
     id: 'cv-tech-bioinformatics',
@@ -398,7 +398,7 @@ export const CV_CATALOG = [
       dividerColor: '#5eead4',
       hasQr: true
     },
-    sections: ['research', 'projects', 'publications', 'skills', 'education', 'training']
+    sections: ['research', 'projects', 'publications', 'skills', 'education', 'training', 'experience']
   },
   {
     id: 'cv-tech-uiux-designer',
@@ -413,7 +413,7 @@ export const CV_CATALOG = [
       primaryColor: '#0f172a',
       dividerColor: '#e2e8f0'
     },
-    sections: ['skills', 'projects', 'education', 'training']
+    sections: ['skills', 'projects', 'education', 'training', 'experience']
   },
   {
     id: 'cv-tech-pm-impact',
@@ -428,7 +428,7 @@ export const CV_CATALOG = [
       primaryColor: '#0284c7',
       dividerColor: '#e2e8f0'
     },
-    sections: ['projects', 'leadership', 'skills', 'research', 'education']
+    sections: ['projects', 'leadership', 'skills', 'research', 'education', 'experience']
   },
   {
     id: 'cv-tech-devops-cloud',
@@ -443,7 +443,7 @@ export const CV_CATALOG = [
       primaryColor: '#0f766e',
       dividerColor: '#99f6e4'
     },
-    sections: ['skills', 'projects', 'certifications', 'research', 'education']
+    sections: ['skills', 'projects', 'certifications', 'research', 'education', 'experience']
   },
   {
     id: 'cv-tech-startup-founding',
@@ -458,7 +458,7 @@ export const CV_CATALOG = [
       primaryColor: '#ea580c',
       dividerColor: '#fed7aa'
     },
-    sections: ['projects', 'skills', 'research', 'leadership', 'education']
+    sections: ['projects', 'skills', 'research', 'leadership', 'education', 'experience']
   },
   {
     id: 'cv-tech-acad-transition',
@@ -473,7 +473,7 @@ export const CV_CATALOG = [
       primaryColor: '#3b82f6',
       dividerColor: '#bfdbfe'
     },
-    sections: ['projects', 'skills', 'research', 'education', 'publications']
+    sections: ['projects', 'skills', 'research', 'education', 'publications', 'experience']
   },
   {
     id: 'cv-tech-minimalist-swiss',
@@ -489,7 +489,7 @@ export const CV_CATALOG = [
       dividerColor: '#e5e5e5',
       headerAlignment: 'left'
     },
-    sections: ['skills', 'projects', 'research', 'education', 'training']
+    sections: ['skills', 'projects', 'research', 'education', 'training', 'experience']
   }
 ];
 
