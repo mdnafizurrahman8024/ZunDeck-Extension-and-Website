@@ -154,9 +154,16 @@ describe('Part-15: Exact 1:1 Header Nav, Sub-Toolbar Auto-Fit, Modal & Vibe Head
 
     assert.equal(modeButtons.length, 9);
     assert.ok(modeButtons.every(([button]) => /aria-label="[^"]+"/.test(button) && /title="[^"]+"/.test(button)));
-    assert.match(appCss, /@media \(max-width: 1200px\)[\s\S]*?\.studio-mode-switcher\s*\{[^}]*overflow-x:\s*auto;/);
+    assert.match(appCss, /@media \(max-width: 1360px\)[\s\S]*?\.studio-mode-switcher\s*\{[^}]*overflow-x:\s*auto;/);
     assert.match(appCss, /@media \(max-width: 768px\)[\s\S]*?grid-template-areas:[\s\S]*?"brand actions"[\s\S]*?"nav nav"/);
     assert.match(appCss, /@media \(max-width: 768px\)[\s\S]*?\.header-actions\s*\{[^}]*flex-wrap:\s*wrap;/);
     assert.match(appCss, /@media \(max-width: 768px\)[\s\S]*?\.cv-header-tools,\s*\.letter-header-tools\s*\{[^}]*flex-wrap:\s*wrap;/);
+  });
+
+  it('7. Notes actions use content-sized buttons without wrapping their labels', () => {
+    const appCss = fs.readFileSync(path.join(rootDir, 'apps/web/css/app.css'), 'utf-8');
+
+    assert.match(appCss, /\.notes-toolbar-right #btn-web-note-pin,\s*\.notes-toolbar-right #btn-web-note-send-sop\s*\{[^}]*width:\s*auto;[^}]*white-space:\s*nowrap;/);
+    assert.match(appCss, /@media \(max-width: 768px\)[\s\S]*?\.notes-toolbar-right\s*\{[^}]*flex-wrap:\s*wrap;/);
   });
 });
