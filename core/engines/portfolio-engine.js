@@ -2367,6 +2367,7 @@ export function renderPortfolioHtml(profile, options = {}) {
       .split-layout-wrapper {
         display: flex;
         flex-direction: column;
+        align-items: stretch;
         gap: 20px;
       }
       .sticky-sidebar-card {

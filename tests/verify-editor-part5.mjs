@@ -285,6 +285,10 @@ test('Live Preview Controller renders Portfolio and CV across responsive viewpor
   assert.ok(portfolioHtml.includes('repeat(3, 1fr)') || portfolioHtml.includes('grid-template-columns'));
   assert.ok(portfolioHtml.includes('.about-hero-card') || portfolioHtml.includes('about-hero'));
   assert.ok(portfolioHtml.includes('layout-container') || portfolioHtml.includes('split-layout-wrapper'));
+  assert.match(
+    portfolioHtml,
+    /@media \(max-width: 980px\)[\s\S]*?\.split-layout-wrapper \{\s*display: flex;\s*flex-direction: column;\s*align-items: stretch;/
+  );
 
   // Switch to CV mode
   preview.setMode('cv');
