@@ -24,8 +24,9 @@ describe('Full-Bleed Edge-to-Edge Preview, Draggable Resizer & Clean Single-Row 
     // Visual editor device frame is full-bleed
     assert.ok(appCss.includes('.editor-device-frame {\n  flex: 1;\n  display: flex;\n  justify-content: center;\n  align-items: stretch;\n  padding: 0;\n  margin: 0;\n  overflow: hidden;\n  height: 100%;\n  width: 100%;'), 'editor-device-frame fills 100% with padding: 0');
 
-    // Default zoom in main.js defaults to 1.0 without auto-scaling laptop down
-    assert.ok(mainJs.includes("if (activeViewport === 'laptop' || !activeViewport) {\n    setPreviewZoom(1.0);\n    return;\n  }"), 'autoFitPreview preserves 1.0 for laptop view');
+    assert.match(mainJs, /function autoFitPreview\(\) \{\s*setPreviewZoom\(1\.0\);\s*\}/, 'Auto-fit uses responsive frame width without scaling below 100%');
+    assert.ok(appCss.includes('width: min(980px, 100%);'), 'Tablet preview fits available canvas width');
+    assert.ok(appCss.includes('width: min(390px, 100%);'), 'Phone preview fits available canvas width');
     assert.ok(mainJs.includes('setPreviewZoom(1.0);'), 'initializes zoom to 1.0');
   });
 

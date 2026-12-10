@@ -110,8 +110,8 @@ export class LivePreviewController {
     if (this.wrapper) {
       this.wrapper.setAttribute('data-viewport', viewportKey);
       const width = VIEWPORT_PRESETS[viewportKey].width;
-      this.wrapper.style.maxWidth = width;
-      this.wrapper.style.width = viewportKey === 'laptop' ? '100%' : width;
+      this.wrapper.style.maxWidth = '100%';
+      this.wrapper.style.width = viewportKey === 'laptop' ? '100%' : `min(${width}, 100%)`;
     }
   }
 

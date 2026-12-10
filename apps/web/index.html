@@ -282,21 +282,20 @@
           <span class="badge-blueprint" id="badge-blueprint" title="Official Read-Only Blueprint"><i class="fa-solid fa-shield-halved"></i> Demo Blueprint</span>
           <span class="active-viewport-size" id="label-active-size" style="display: none;">100% full-bleed</span>
 
-          <!-- Viewport Switcher Pills in Canvas Toolbar (Preserved for automated tests) -->
-          <div class="canvas-viewport-pills" id="canvas-viewport-pills" style="display: none;" aria-hidden="true">
-            <button type="button" class="viewport-btn active" data-viewport="laptop" title="Laptop View (1440px)">
+          <div class="canvas-viewport-pills" id="canvas-viewport-pills" role="group" aria-label="Preview device size">
+            <button type="button" class="viewport-btn active" data-viewport="laptop" aria-label="Laptop preview, 1440 pixels" title="Laptop View (1440px)">
               <i class="fa-solid fa-laptop"></i>
               <span>1440px</span>
             </button>
-            <button type="button" class="viewport-btn" data-viewport="tablet" title="Tablet / Phone Desktop (980px)">
+            <button type="button" class="viewport-btn" data-viewport="tablet" aria-label="Tablet preview, 980 pixels" title="Tablet View (980px)">
               <i class="fa-solid fa-tablet-screen-button"></i>
               <span>980px</span>
             </button>
-            <button type="button" class="viewport-btn" data-viewport="mobile" title="Mobile View (390px)">
+            <button type="button" class="viewport-btn" data-viewport="mobile" aria-label="Phone preview, 390 pixels" title="Phone View (390px)">
               <i class="fa-solid fa-mobile-screen"></i>
               <span>390px</span>
             </button>
-            <button type="button" class="viewport-btn" data-viewport="a4" title="CV A4 Print Sheet">
+            <button type="button" class="viewport-btn" data-viewport="a4" aria-label="A4 document preview" title="CV A4 Print Sheet">
               <i class="fa-solid fa-file-invoice"></i>
               <span>A4</span>
             </button>
@@ -604,6 +603,12 @@
               <button type="button" class="btn-sm btn-primary active" data-editor-preview="portfolio" id="btn-editor-mode-portfolio">Portfolio</button>
               <button type="button" class="btn-sm btn-outline" data-editor-preview="cv" id="btn-editor-mode-cv">CV &amp; Resume</button>
             </div>
+            <div class="canvas-viewport-pills" role="group" aria-label="Preview device size">
+              <button type="button" class="viewport-btn active" data-viewport="laptop" aria-label="Laptop preview, 1440 pixels" title="Laptop View (1440px)"><i class="fa-solid fa-laptop"></i><span>1440px</span></button>
+              <button type="button" class="viewport-btn" data-viewport="tablet" aria-label="Tablet preview, 980 pixels" title="Tablet View (980px)"><i class="fa-solid fa-tablet-screen-button"></i><span>980px</span></button>
+              <button type="button" class="viewport-btn" data-viewport="mobile" aria-label="Phone preview, 390 pixels" title="Phone View (390px)"><i class="fa-solid fa-mobile-screen"></i><span>390px</span></button>
+              <button type="button" class="viewport-btn" data-viewport="a4" aria-label="A4 document preview" title="CV A4 Print Sheet"><i class="fa-solid fa-file-invoice"></i><span>A4</span></button>
+            </div>
             <button type="button" class="btn-sm btn-outline" id="btn-editor-popout" title="Pop-Out Live Preview to Full Browser Tab">
               <i class="fa-solid fa-arrow-up-right-from-square"></i> Pop-Out Full Tab
             </button>
@@ -638,6 +643,12 @@
             <div class="editor-preview-mode-pills">
               <button type="button" class="btn-sm btn-primary active" id="btn-vibe-mode-portfolio">Portfolio</button>
               <button type="button" class="btn-sm btn-outline" id="btn-vibe-mode-cv">CV &amp; Resume</button>
+            </div>
+            <div class="canvas-viewport-pills" role="group" aria-label="Preview device size">
+              <button type="button" class="viewport-btn active" data-viewport="laptop" aria-label="Laptop preview, 1440 pixels" title="Laptop View (1440px)"><i class="fa-solid fa-laptop"></i><span>1440px</span></button>
+              <button type="button" class="viewport-btn" data-viewport="tablet" aria-label="Tablet preview, 980 pixels" title="Tablet View (980px)"><i class="fa-solid fa-tablet-screen-button"></i><span>980px</span></button>
+              <button type="button" class="viewport-btn" data-viewport="mobile" aria-label="Phone preview, 390 pixels" title="Phone View (390px)"><i class="fa-solid fa-mobile-screen"></i><span>390px</span></button>
+              <button type="button" class="viewport-btn" data-viewport="a4" aria-label="A4 document preview" title="CV A4 Print Sheet"><i class="fa-solid fa-file-invoice"></i><span>A4</span></button>
             </div>
             <button type="button" class="btn-sm btn-outline" id="btn-vibe-popout" title="Pop-Out Vibe Live Preview to Full Browser Tab">
               <i class="fa-solid fa-arrow-up-right-from-square"></i> Pop-Out

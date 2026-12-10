@@ -894,6 +894,7 @@ button, input, select {
   display: inline-flex;
   align-items: center;
   gap: 3px;
+  flex-shrink: 0;
   background: var(--bg-surface-elevated);
   border: 1px solid var(--border-subtle);
   border-radius: 6px;
@@ -1006,8 +1007,8 @@ button, input, select {
 }
 
 .preview-device-wrapper.viewport-tablet {
-  width: 980px;
-  max-width: 980px;
+  width: min(980px, 100%);
+  max-width: 100%;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
   margin: 12px auto;
@@ -1015,8 +1016,8 @@ button, input, select {
 }
 
 .preview-device-wrapper.viewport-mobile {
-  width: 390px;
-  max-width: 390px;
+  width: min(390px, 100%);
+  max-width: 100%;
   border: 8px solid #1e293b;
   border-radius: 28px;
   height: 844px;
@@ -1026,8 +1027,8 @@ button, input, select {
 }
 
 .preview-device-wrapper.viewport-a4 {
-  width: 794px;
-  max-width: 794px;
+  width: min(794px, 100%);
+  max-width: 100%;
   border: 1px solid var(--border-subtle);
   border-radius: 4px;
   margin: 12px auto;
@@ -1257,6 +1258,21 @@ button, input, select {
   .header-actions {
     grid-area: actions;
     gap: 4px;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-end;
+  }
+  .cv-header-tools,
+  .letter-header-tools {
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-end;
+  }
+  .cv-profile-select {
+    min-width: 0;
+    max-width: 100%;
   }
   .sync-pill-container {
     display: none;
@@ -1287,11 +1303,22 @@ button, input, select {
   .studio-mode-switcher span {
     display: none;
   }
-  .preview-device-wrapper {
-    width: 100% !important;
-    border-radius: 0 !important;
-    border: none !important;
-    height: 100% !important;
+  .canvas-viewport-pills .viewport-btn span {
+    display: none;
+  }
+  .editor-preview-toolbar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .editor-preview-meta,
+  .editor-preview-tools {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .editor-preview-tools {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 }
 
@@ -2268,6 +2295,18 @@ button, input, select {
   flex-shrink: 0;
 }
 
+.editor-preview-tools {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.editor-preview-tools > * {
+  flex-shrink: 0;
+}
+
 .editor-preview-meta {
   display: flex;
   align-items: center;
@@ -2309,6 +2348,12 @@ button, input, select {
   overflow: hidden;
   height: 100%;
   width: 100%;
+}
+
+.editor-device-frame[data-viewport="tablet"],
+.editor-device-frame[data-viewport="mobile"],
+.editor-device-frame[data-viewport="a4"] {
+  margin-inline: auto;
 }
 
 .editor-preview-iframe {

@@ -270,7 +270,14 @@ test('Live Preview Controller renders Portfolio and CV across responsive viewpor
   const preview = new LivePreviewController({
     profile: sampleProfile,
     mode: 'portfolio',
-    templateId: 'acad-flagship'
+    templateId: 'acad-flagship',
+    wrapper: {
+      attributes: {},
+      style: {},
+      setAttribute(name, value) {
+        this.attributes[name] = value;
+      }
+    }
   });
 
   const portfolioHtml = preview.generateHtml();
@@ -288,8 +295,11 @@ test('Live Preview Controller renders Portfolio and CV across responsive viewpor
   // Viewport switching
   preview.setViewport('mobile');
   assert.equal(preview.viewport, 'mobile');
+  assert.equal(preview.wrapper.style.width, 'min(390px, 100%)');
+  assert.equal(preview.wrapper.style.maxWidth, '100%');
   preview.setViewport('a4');
   assert.equal(preview.viewport, 'a4');
+  assert.equal(preview.wrapper.style.width, 'min(794px, 100%)');
 });
 
 test('Web Companion index.html includes Visual Editor UI components and responsive toggle bar', () => {
@@ -303,6 +313,9 @@ test('Web Companion index.html includes Visual Editor UI components and responsi
   assert.ok(indexHtml.includes('id="btn-toggle-editor-form"'), 'Responsive mobile toggle form button must exist');
   assert.ok(indexHtml.includes('id="btn-toggle-editor-preview"'), 'Responsive mobile toggle preview button must exist');
   assert.ok(indexHtml.includes('data-viewport="a4"'), 'A4 Viewport switch button must exist');
+  assert.equal((indexHtml.match(/class="canvas-viewport-pills"/g) || []).length, 3, 'Main, editor, and Vibe previews have device controls');
+  assert.equal((indexHtml.match(/data-viewport="mobile"/g) || []).length, 3, 'Phone preview is available in every live preview mode');
+  assert.equal((indexHtml.match(/data-viewport="tablet"/g) || []).length, 3, 'Tablet preview is available in every live preview mode');
   assert.ok(indexHtml.includes('id="btn-editor-popout"'), 'Pop-out Full-Tab Preview button must exist');
 });
 

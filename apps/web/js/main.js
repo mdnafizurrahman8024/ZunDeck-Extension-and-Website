@@ -357,6 +357,9 @@ function setViewport(viewport) {
   if (editorLivePreview) {
     editorLivePreview.setViewport(viewport);
   }
+  if (vibeLivePreview) {
+    vibeLivePreview.setViewport(viewport);
+  }
   autoFitPreview();
 }
 
@@ -1641,23 +1644,7 @@ function setPreviewZoom(scale) {
 }
 
 function autoFitPreview() {
-  if (activeViewport === 'laptop' || !activeViewport) {
-    setPreviewZoom(1.0);
-    return;
-  }
-  const stage = document.getElementById('frame-stage');
-  if (!stage || !dom.deviceWrapper) return;
-  const stageWidth = stage.clientWidth - 20;
-  let targetWidth = 980;
-  if (activeViewport === 'mobile') targetWidth = 390;
-  else if (activeViewport === 'a4') targetWidth = 794;
-
-  if (stageWidth > 0 && targetWidth > 0 && stageWidth < targetWidth) {
-    const fitScale = Math.min(1.0, Math.max(0.4, (stageWidth / targetWidth)));
-    setPreviewZoom(fitScale);
-  } else {
-    setPreviewZoom(1.0);
-  }
+  setPreviewZoom(1.0);
 }
 
 function initZoomControls() {
@@ -2276,15 +2263,6 @@ function initEventListeners() {
     dom.targetNotes.value = `${dom.targetNotes.value}\n\n${payload.text}`.trim();
     switchStudioMode('letters');
     alert(`Note idea "${note.title}" sent to SOP & Letters target story/notes!`);
-  });
-
-  // Canvas Viewport Pills
-  const canvasViewportPills = document.querySelectorAll('.canvas-viewport-pills .viewport-btn');
-  canvasViewportPills.forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const v = btn.getAttribute('data-viewport');
-      if (v) setViewport(v);
-    });
   });
 
   // Mobile sub-navigation toggle

@@ -306,6 +306,14 @@ body {
   gap: 6px;
 }
 
+.sp-btn-row > .sp-btn-primary,
+.sp-btn-row > .sp-btn-secondary,
+.sp-btn-row > .sp-btn-danger {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 0;
+}
+
 /* Templates grid */
 .sp-templates-grid {
   display: flex;
