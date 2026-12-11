@@ -71,6 +71,31 @@ test('renderCvHtml renders successfully for every one of the 30 templates', () =
   }
 });
 
+test('academic CV templates render distinct layouts in their configured section order', () => {
+  const academicTemplates = getCvTemplatesByCategory('academic');
+  assert.equal(new Set(academicTemplates.map((template) => template.layout.type)).size, 10);
+
+  for (const template of academicTemplates) {
+    const html = renderCvHtml(fallbackData, {
+      templateId: template.id,
+      showQr: false,
+      isDemoMode: false
+    });
+    const layoutClass = `cv-layout-${template.layout.type}`;
+    assert.ok(html.includes(layoutClass), `${template.id} is missing its layout class`);
+    assert.ok(html.includes(`.${layoutClass}`), `${template.id} is missing layout-specific CSS`);
+
+    if (template.id !== 'cv-acad-europass') {
+      template.sections.forEach((section, index) => {
+        assert.ok(
+          html.includes(`.${layoutClass} > [data-section="${section}"] { order: ${index + 2}; }`),
+          `${template.id} ignored the configured order for ${section}`
+        );
+      });
+    }
+  }
+});
+
 test('CV template samples are preview-only and recommended preview retains the active profile', () => {
   const academicTemplate = CV_CATALOG.find((template) => template.category === 'academic' && !template.isRecommended);
   const academicPreview = renderCvHtml(fallbackData, {
@@ -204,6 +229,23 @@ test('generateDocxBlob produces valid OpenXML ZIP archive with document.xml', ()
   const str = docxBuf.toString('latin1');
   assert.ok(str.includes('word/document.xml'));
   assert.ok(str.includes('[Content_Types].xml'));
+});
+
+test('academic CV DOCX follows the selected layout and section order', () => {
+  const sample = getCvTemplateSampleProfile('academic');
+  const researchXml = readDocxDocumentXml(generateDocxBlob(sample, { templateId: 'cv-acad-postdoc' }));
+  const europassXml = readDocxDocumentXml(generateDocxBlob(sample, { templateId: 'cv-acad-europass' }));
+
+  assert.ok(researchXml.includes('Publications &amp; Protocols'));
+  assert.ok(
+    researchXml.indexOf('Research Work &amp; Scientific Appointments') < researchXml.indexOf('Publications &amp; Protocols')
+      && researchXml.indexOf('Publications &amp; Protocols') < researchXml.indexOf('Academic Background'),
+    'postdoctoral CV should lead with research and publications'
+  );
+  assert.ok(researchXml.includes('Research Assistant'));
+  assert.ok(europassXml.includes('<w:jc w:val="left"/>'));
+  assert.ok(europassXml.includes('<w:color w:val="003399"/>'));
+  assert.ok(europassXml.includes('English'));
 });
 
 test('generateResumeDocxBlob creates a concise, ATS-friendly professional document', () => {

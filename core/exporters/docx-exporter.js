@@ -1,3 +1,5 @@
+import { getCvTemplateById } from '../templates/cv-catalog.js';
+
 const nodeZlib = (typeof process !== 'undefined' && process?.getBuiltinModule)
   ? process.getBuiltinModule('node:zlib')
   : null;
@@ -252,16 +254,34 @@ function pEntry(title, rightText, subTitle = '', bullets = []) {
   `;
 }
 
-export function generateDocxBlob(profile) {
+export function generateDocxBlob(profile = {}, options = {}) {
+  const selectedTemplate = getCvTemplateById(
+    options.templateId || profile.displayConfig?.cvTemplateId || 'cv-acad-flagship'
+  );
+  const template = selectedTemplate.category === 'academic'
+    ? selectedTemplate
+    : getCvTemplateById('cv-acad-flagship');
+  const layout = template.layout || {};
+  const headingColor = (layout.primaryColor || '#0d9488').replace(/^#/, '').toUpperCase();
+  const headerAlignment = layout.headerAlignment === 'center' ? 'center' : 'left';
+  const pageMargin = layout.margins === 'compact' ? 850 : 1134;
   const identity = profile.identity || {};
   const links = profile.links || {};
   const education = Array.isArray(profile.education) ? profile.education : [];
+  const workExperience = Array.isArray(profile.workExperience) ? profile.workExperience : [];
   const research = Array.isArray(profile.research) ? profile.research : [];
   const publications = Array.isArray(profile.publications) ? profile.publications : [];
   const projects = Array.isArray(profile.projects) ? profile.projects : [];
   const certifications = Array.isArray(profile.certifications) ? profile.certifications : [];
+  const awards = Array.isArray(profile.awards) ? profile.awards : [];
   const leadership = Array.isArray(profile.leadership) ? profile.leadership : [];
   const references = Array.isArray(profile.references) ? profile.references : [];
+  const languages = Array.isArray(profile.languages) ? profile.languages : [];
+  const skillNames = Object.values(profile.skills || {})
+    .flatMap((category) => Array.isArray(category?.skills)
+      ? category.skills.map((skill) => (typeof skill === 'string' ? skill : skill?.name))
+      : [])
+    .filter(Boolean);
 
   const contactPieces = [
     identity.email,
@@ -278,13 +298,121 @@ export function generateDocxBlob(profile) {
     links.personalWebsite ? 'Portfolio' : ''
   ].filter(Boolean).join('  •  ');
 
+  const sectionXml = {
+    education: () => education.length ? `
+      ${pHeading('Academic Background', headingColor)}
+      ${education.map((entry) => pEntry(
+        entry.degree,
+        entry.period,
+        entry.institution,
+        [entry.details, ...(entry.highlights || [])].filter(Boolean)
+      )).join('')}
+    ` : '',
+    experience: () => workExperience.length ? `
+      ${pHeading('Professional Experience', headingColor)}
+      ${workExperience.map((entry) => pEntry(
+        entry.position || '',
+        entry.period || '',
+        [entry.employer, entry.location].filter(Boolean).join(', '),
+        [entry.summary].filter(Boolean)
+      )).join('')}
+    ` : '',
+    research: () => research.length ? `
+      ${pHeading('Research Work & Scientific Appointments', headingColor)}
+      ${research.map((entry) => pEntry(
+        entry.title,
+        entry.period,
+        [entry.role, entry.institution].filter(Boolean).join(' • '),
+        [entry.summary].filter(Boolean)
+      )).join('')}
+    ` : '',
+    publications: () => publications.length ? `
+      ${pHeading('Publications & Protocols', headingColor)}
+      ${publications.map((entry) => pEntry(
+        entry.title,
+        String(entry.year || ''),
+        [entry.journal, `Status: ${entry.status || 'Published'}`].filter(Boolean).join(' • '),
+        [entry.authors, entry.doi ? `DOI: ${entry.doi}` : ''].filter(Boolean)
+      )).join('')}
+    ` : '',
+    projects: () => projects.length ? `
+      ${pHeading('Scientific Platforms & Software', headingColor)}
+      ${projects.map((entry) => pEntry(
+        entry.title,
+        entry.category || 'Platform',
+        entry.badge || '',
+        [entry.description].filter(Boolean)
+      )).join('')}
+    ` : '',
+    training: () => certifications.length ? `
+      ${pHeading('Training & Professional Certifications', headingColor)}
+      ${certifications.map((entry) => pEntry(
+        entry.title,
+        entry.date || '',
+        entry.issuer || '',
+        []
+      )).join('')}
+    ` : '',
+    awards: () => awards.length ? `
+      ${pHeading('Awards & Scientific Honors', headingColor)}
+      ${awards.map((entry) => pEntry(
+        entry.title,
+        String(entry.year || ''),
+        entry.issuer || '',
+        [entry.description].filter(Boolean)
+      )).join('')}
+    ` : '',
+    leadership: () => leadership.length ? `
+      ${pHeading('Leadership & Affiliations', headingColor)}
+      ${leadership.map((entry) => pEntry(
+        entry.role,
+        entry.period || '',
+        entry.organization || '',
+        [entry.description].filter(Boolean)
+      )).join('')}
+    ` : '',
+    references: () => references.length ? `
+      ${pHeading('Academic References', headingColor)}
+      ${references.map((entry) => pEntry(
+        entry.name,
+        entry.relationship || '',
+        [entry.designation, entry.institution].filter(Boolean).join(', '),
+        [entry.email, entry.phone].filter(Boolean)
+      )).join('')}
+    ` : '',
+    skills: () => skillNames.length ? `
+      ${pHeading('Key Skills', headingColor)}
+      ${skillNames.map((skill) => `
+        <w:p><w:pPr><w:ind w:left="360"/></w:pPr><w:r><w:t>•  ${xmlEscape(skill)}</w:t></w:r></w:p>
+      `).join('')}
+    ` : '',
+    languages: () => languages.length ? `
+      ${pHeading('Languages', headingColor)}
+      ${languages.map((language) => pEntry(
+        language.name || language.language || '',
+        '',
+        [
+          ['Listening', language.listening || language.listen],
+          ['Reading', language.reading || language.read],
+          ['Spoken interaction', language.spokenInteraction || language.speakInteraction],
+          ['Spoken production', language.spokenProduction || language.speakProduction || language.speak],
+          ['Writing', language.writing || language.write]
+        ].filter(([, level]) => level).map(([skill, level]) => `${skill}: ${level}`).join(' • '),
+        []
+      )).join('')}
+    ` : ''
+  };
+  const orderedSections = [...new Set(template.sections || [])]
+    .map((section) => sectionXml[section]?.() || '')
+    .join('');
+
   const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
   <w:body>
     <!-- Name Header -->
     <w:p>
       <w:pPr>
-        <w:jc w:val="center"/>
+        <w:jc w:val="${headerAlignment}"/>
         <w:spacing w:before="0" w:after="60"/>
       </w:pPr>
       <w:r>
@@ -300,7 +428,7 @@ export function generateDocxBlob(profile) {
     <!-- Institution / Role -->
     <w:p>
       <w:pPr>
-        <w:jc w:val="center"/>
+        <w:jc w:val="${headerAlignment}"/>
         <w:spacing w:before="0" w:after="40"/>
       </w:pPr>
       <w:r>
@@ -312,7 +440,7 @@ export function generateDocxBlob(profile) {
     <!-- Contact Info -->
     <w:p>
       <w:pPr>
-        <w:jc w:val="center"/>
+        <w:jc w:val="${headerAlignment}"/>
         <w:spacing w:before="0" w:after="40"/>
       </w:pPr>
       <w:r>
@@ -324,95 +452,20 @@ export function generateDocxBlob(profile) {
     <!-- Verified Links -->
     <w:p>
       <w:pPr>
-        <w:jc w:val="center"/>
+        <w:jc w:val="${headerAlignment}"/>
         <w:spacing w:before="0" w:after="160"/>
       </w:pPr>
       <w:r>
-        <w:rPr><w:sz w:val="17"/><w:color w:val="0D9488"/></w:rPr>
+        <w:rPr><w:sz w:val="17"/><w:color w:val="${headingColor}"/></w:rPr>
         <w:t>${xmlEscape(linksPieces)}</w:t>
       </w:r>
     </w:p>
 
-    <!-- Education -->
-    ${education.length ? `
-      ${pHeading('Academic Background')}
-      ${education.map((e) => pEntry(
-        e.degree,
-        e.period,
-        e.institution,
-        [e.details, ...(e.highlights || [])].filter(Boolean)
-      )).join('')}
-    ` : ''}
-
-    <!-- Research -->
-    ${research.length ? `
-      ${pHeading('Research Work & Scientific Appointments')}
-      ${research.map((r) => pEntry(
-        r.title,
-        r.period,
-        `${r.role || ''} • ${r.institution || ''}`,
-        [r.summary].filter(Boolean)
-      )).join('')}
-    ` : ''}
-
-    <!-- Publications -->
-    ${publications.length ? `
-      ${pHeading('Publications & Protocols')}
-      ${publications.map((pub) => pEntry(
-        pub.title,
-        String(pub.year || ''),
-        `${pub.journal || ''} • Status: ${pub.status || 'Published'}`,
-        [pub.authors, pub.doi ? `DOI: ${pub.doi}` : ''].filter(Boolean)
-      )).join('')}
-    ` : ''}
-
-    <!-- Projects -->
-    ${projects.length ? `
-      ${pHeading('Scientific Platforms & Software')}
-      ${projects.map((p) => pEntry(
-        p.title,
-        p.category || 'Platform',
-        p.badge || '',
-        [p.description].filter(Boolean)
-      )).join('')}
-    ` : ''}
-
-    <!-- Training -->
-    ${certifications.length ? `
-      ${pHeading('Training & Professional Certifications')}
-      ${certifications.map((c) => pEntry(
-        c.title,
-        c.date || '',
-        c.issuer || '',
-        []
-      )).join('')}
-    ` : ''}
-
-    <!-- Leadership -->
-    ${leadership.length ? `
-      ${pHeading('Leadership & Affiliations')}
-      ${leadership.map((l) => pEntry(
-        l.role,
-        l.period || '',
-        l.organization || '',
-        [l.description].filter(Boolean)
-      )).join('')}
-    ` : ''}
-
-    <!-- References -->
-    ${references.length ? `
-      ${pHeading('Academic References')}
-      ${references.map((ref) => pEntry(
-        ref.name,
-        ref.relationship || '',
-        `${ref.designation || ''}, ${ref.institution || ''}`,
-        [ref.email, ref.phone].filter(Boolean)
-      )).join('')}
-    ` : ''}
+    ${orderedSections}
 
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>
+      <w:pgMar w:top="${pageMargin}" w:right="${pageMargin}" w:bottom="${pageMargin}" w:left="${pageMargin}"/>
     </w:sectPr>
   </w:body>
 </w:document>`;

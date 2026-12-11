@@ -56,7 +56,7 @@ export const CV_CATALOG = [
     badge: 'Undergraduate',
     description: 'Highlights university GPA, foundational laboratory rotations, student scientific societies, and capstone research.',
     layout: {
-      type: 'classic-academic-single',
+      type: 'academic-student',
       fontHeading: "'Inter', sans-serif",
       fontBody: "'Inter', sans-serif",
       primaryColor: '#0369a1',
@@ -72,7 +72,7 @@ export const CV_CATALOG = [
     badge: 'Graduate / Thesis',
     description: 'Emphasizes thesis research methodology, preliminary manuscripts, statistical analysis software, and academic references.',
     layout: {
-      type: 'classic-academic-single',
+      type: 'academic-graduate',
       fontHeading: "'Space Grotesk', sans-serif",
       fontBody: "'Inter', sans-serif",
       primaryColor: '#047857',
@@ -88,7 +88,7 @@ export const CV_CATALOG = [
     badge: 'Doctoral Scholar',
     description: 'Publication and protocol-centric dossier built for competitive doctoral fellowships and international graduate school committees.',
     layout: {
-      type: 'classic-academic-single',
+      type: 'academic-doctoral',
       fontHeading: "'Space Grotesk', sans-serif",
       fontBody: "'Inter', sans-serif",
       primaryColor: '#0f766e',
@@ -104,7 +104,7 @@ export const CV_CATALOG = [
     badge: 'Postdoc',
     description: 'Focuses on independent scientific initiatives, multi-institutional collaborations, high-impact journal records, and lab mentorship.',
     layout: {
-      type: 'classic-academic-single',
+      type: 'academic-research',
       fontHeading: "'Inter', sans-serif",
       fontBody: "'Inter', sans-serif",
       primaryColor: '#1e3a8a',
@@ -120,7 +120,7 @@ export const CV_CATALOG = [
     badge: 'Tenure & Faculty',
     description: 'Comprehensive academic record presenting pedagogical history, courses instructed, graduate thesis advisement, and grants.',
     layout: {
-      type: 'classic-academic-single',
+      type: 'academic-tenure',
       fontHeading: "'Georgia', serif",
       fontBody: "'Georgia', serif",
       primaryColor: '#111827',
@@ -136,7 +136,7 @@ export const CV_CATALOG = [
     badge: 'Clinical Doctor',
     description: 'Highlights veterinary clinical diagnostic competencies, surgical assistance, triage procedures, hospital rotations, and licensure.',
     layout: {
-      type: 'classic-academic-single',
+      type: 'academic-clinical',
       fontHeading: "'Inter', sans-serif",
       fontBody: "'Inter', sans-serif",
       primaryColor: '#0e7490',

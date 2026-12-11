@@ -70,7 +70,130 @@ export function renderCvHtml(profile, options = {}) {
   ].filter(Boolean);
 
   const isEuropass = template.id === 'cv-acad-europass' || layout.type === 'europass-split';
-  const isClassicAcademic = layout.type === 'classic-academic-single' || template.id === 'cv-acad-flagship';
+  const isAcademicLayout = template.category === 'academic';
+  const layoutClass = `cv-layout-${String(layout.type || 'classic-academic-single').replace(/[^a-z0-9-]/gi, '')}`;
+  const sectionOrderCss = isAcademicLayout && !isEuropass
+    ? template.sections
+      .map((section, index) => `.${layoutClass} > [data-section="${section}"] { order: ${index + 2}; }`)
+      .join('\n')
+    : '';
+  const academicLayoutCss = isAcademicLayout ? `
+    .cv-academic-layout {
+      display: flex;
+      flex-direction: column;
+    }
+    .cv-academic-layout > [data-section] {
+      width: 100%;
+    }
+    .cv-academic-layout > .cv-header-wrap {
+      order: 0;
+    }
+    .cv-academic-layout > .cv-example-banner {
+      order: 1;
+    }
+    .cv-academic-layout > [data-section="customSections"] {
+      order: 100;
+    }
+    .cv-layout-classic-academic-single .cv-section-title {
+      border-bottom-width: 1.5px;
+    }
+    .cv-layout-europass-split .cv-header-wrap {
+      border-bottom: 2px solid var(--divider);
+      padding-bottom: 10px;
+    }
+    .cv-layout-academic-student .cv-header-wrap {
+      border-bottom: 2px solid var(--divider);
+      padding-bottom: 9px;
+    }
+    .cv-layout-academic-student .cv-section-title {
+      border: 0;
+      border-left: 3px solid var(--primary);
+      padding: 2px 0 2px 8px;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .cv-layout-academic-graduate .cv-header-wrap {
+      padding: 10px 12px;
+      border-left: 5px solid var(--primary);
+      background: #f8fafc;
+    }
+    .cv-layout-academic-graduate .cv-section-title {
+      padding: 5px 8px;
+      background: #ecfdf5;
+      border-bottom: 0;
+    }
+    .cv-layout-academic-doctoral .cv-section-title {
+      gap: 8px;
+    }
+    .cv-layout-academic-doctoral .cv-section-title::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      flex: 0 0 8px;
+      background: var(--primary);
+    }
+    .cv-layout-academic-research .cv-entry-item {
+      position: relative;
+      margin-left: 4px;
+      padding-left: 12px;
+      border-left: 1px solid var(--divider);
+    }
+    .cv-layout-academic-research .cv-entry-item::before {
+      content: '';
+      position: absolute;
+      top: 4px;
+      left: -4px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+    .cv-layout-academic-research .cv-pub-item {
+      padding-left: 10px;
+      border-left: 2px solid var(--divider);
+    }
+    .cv-layout-academic-tenure {
+      font-family: Georgia, serif;
+    }
+    .cv-layout-academic-tenure .cv-section-title {
+      font-family: Georgia, serif;
+      text-transform: none;
+      letter-spacing: 0.3px;
+      border-bottom: 3px double var(--divider);
+    }
+    .cv-layout-academic-clinical .cv-header-wrap {
+      padding: 9px 12px;
+      border-left: 4px solid var(--primary);
+      background: #f0f9ff;
+    }
+    .cv-layout-academic-clinical > [data-section="skills"] ul {
+      columns: 2;
+      column-gap: 28px;
+    }
+    .cv-layout-academic-clinical .cv-section-title {
+      color: #0c4a6e;
+      border-bottom-width: 2px;
+    }
+    .cv-layout-biosketch-nih .cv-section-title {
+      padding: 4px 8px;
+      border-left: 4px solid var(--primary);
+      border-bottom: 0;
+      background: #f1f5f9;
+    }
+    .cv-layout-latex-minimal .cv-section-title {
+      color: #111827;
+      border-bottom: 1px solid #111827;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .cv-layout-latex-minimal .cv-pub-badge {
+      border-radius: 0;
+      background: transparent;
+      color: #111827;
+      border: 1px solid #111827;
+    }
+    ${sectionOrderCss}
+  ` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -197,6 +320,8 @@ export function renderCvHtml(profile, options = {}) {
     .cv-links-row a:hover {
       text-decoration: underline;
     }
+
+    ${academicLayoutCss}
 
     /* Section Headings */
     .cv-section-block {
@@ -462,10 +587,10 @@ export function renderCvHtml(profile, options = {}) {
 <body class="${isDemoMode ? 'demo-view-only' : ''}">
   ${isDemoMode ? getDemoLockOverlayHtml() : ''}
 
-  <main class="cv-sheet-container" id="cv-root">
+  <main class="cv-sheet-container ${layoutClass}${isAcademicLayout && !isEuropass ? ' cv-academic-layout' : ''}" id="cv-root">
 
     ${isTemplateSamplePreview ? `
-      <div style="margin-bottom: 12px; padding: 6px 10px; border: 1px solid var(--divider); color: var(--text-muted); font-size: 8pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;">
+      <div class="cv-example-banner" style="margin-bottom: 12px; padding: 6px 10px; border: 1px solid var(--divider); color: var(--text-muted); font-size: 8pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;">
         Example profile — replace with your details when editing
       </div>
     ` : ''}
@@ -503,7 +628,7 @@ export function renderCvHtml(profile, options = {}) {
     </header>
 
     ${!isEuropass && isSecActive('skills') && skillNames.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="skills">
         <h2 class="cv-section-title">Key Skills</h2>
         <ul class="cv-entry-bullets">
           ${skillNames.map((skill) => `<li>${escapeHtml(skill)}</li>`).join('')}
@@ -513,7 +638,7 @@ export function renderCvHtml(profile, options = {}) {
 
     ${isEuropass ? `
     <!-- Europass Structured Two-Column View -->
-    <section class="cv-section-block europass-languages-block">
+    <section class="cv-section-block europass-languages-block" data-section="languages">
       <h2 class="cv-section-title">Languages</h2>
       <table class="cefr-grid-table" aria-label="CEFR language proficiency">
         <thead>
@@ -545,7 +670,7 @@ export function renderCvHtml(profile, options = {}) {
     </section>
     <div class="europass-grid-layout">
       <aside class="europass-side-col">
-        <section class="cv-section-block">
+        <section class="cv-section-block" data-section="skills">
           <h2 class="cv-section-title">Digital Skills</h2>
           <ul class="cv-entry-bullets" style="margin-left: 14px;">
             ${(() => {
@@ -568,7 +693,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 1. Academic Background -->
     ${isSecActive('education') && education.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="education">
         <h2 class="cv-section-title">Academic Background</h2>
         ${education.map((edu) => `
           <div class="cv-entry-item">
@@ -589,7 +714,7 @@ export function renderCvHtml(profile, options = {}) {
     ` : ''}
 
     ${isSecActive('experience') && workExperience.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="experience">
         <h2 class="cv-section-title">Professional Experience</h2>
         ${workExperience.map((entry) => `
           <div class="cv-entry-item">
@@ -606,7 +731,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 2. Research Work Involved -->
     ${isSecActive('research') && research.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="research">
         <h2 class="cv-section-title">Research Work Involved</h2>
         ${research.map((res) => `
           <div class="cv-entry-item">
@@ -628,7 +753,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 3. Publications & Conference Papers -->
     ${isSecActive('publications') && publications.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="publications">
         <h2 class="cv-section-title">Publications &amp; Scientific Protocols</h2>
         ${publications.map((pub) => `
           <div class="cv-pub-item">
@@ -644,7 +769,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 4. Scientific Platforms & Software -->
     ${isSecActive('projects') && projects.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="projects">
         <h2 class="cv-section-title">Scientific &amp; Software Platforms</h2>
         ${projects.map((p) => `
           <div class="cv-entry-item">
@@ -667,7 +792,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 5. Training & Certifications -->
     ${isSecActive('training') && certifications.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="training">
         <h2 class="cv-section-title">Training &amp; Professional Certifications</h2>
         <ul class="cv-entry-bullets">
           ${certifications.map((c) => `
@@ -682,7 +807,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 6. Awards and Activities -->
     ${isSecActive('awards') && awards.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="awards">
         <h2 class="cv-section-title">Awards &amp; Scientific Honors</h2>
         <ul class="cv-entry-bullets">
           ${awards.map((a) => `
@@ -697,7 +822,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 7. Leadership and Affiliations -->
     ${isSecActive('leadership') && (leadership.length || volunteering.length) ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="leadership">
         <h2 class="cv-section-title">Leadership &amp; Affiliations</h2>
         <ul class="cv-entry-bullets">
           ${leadership.map((l) => `
@@ -718,7 +843,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 8. References -->
     ${isSecActive('references') && references.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="references">
         <h2 class="cv-section-title">Academic References</h2>
         <div class="cv-ref-grid">
           ${references.map((ref) => `
@@ -740,7 +865,7 @@ export function renderCvHtml(profile, options = {}) {
     ` : ''}
 
     ${customSections.length ? customSections.map((sec) => `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="customSections">
         <h2 class="cv-section-title">${escapeHtml(sec.title || 'Additional Section')}</h2>
         ${Array.isArray(sec.items) && sec.items.length ? `
           <ul class="cv-entry-bullets">

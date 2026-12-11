@@ -1933,7 +1933,7 @@ function exportCvDocx() {
   const isResume = template.category === 'corporate' || template.category === 'tech';
   const buf = isResume
     ? generateResumeDocxBlob(state.profile)
-    : generateDocxBlob(state.profile);
+    : generateDocxBlob(state.profile, { templateId: state.activeCvTemplateId });
   const blob = new Blob([buf], {
     type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });
