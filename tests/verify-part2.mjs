@@ -6,6 +6,7 @@ import { generateDocxBlob } from '../core/exporters/docx-exporter.js';
 import { generateQrSvg, generateQrMatrix } from '../core/utils/qr-generator.js';
 import { runAtsXRay } from '../core/engines/ats-xray.js';
 import { getCvProfiles, createCvProfile, syncCvToMaster, pullMasterToCv } from '../core/engines/cv-profile-manager.js';
+import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
 import fallbackData from '../core/data/mother-fallback.json' with { type: 'json' };
 
 test('CV Catalog contains 30 distinct role templates across 3 categories', () => {
@@ -27,12 +28,57 @@ test('CV Catalog contains 30 distinct role templates across 3 categories', () =>
 });
 
 test('renderCvHtml renders successfully for every one of the 30 templates', () => {
+  const sampleNames = {
+    academic: 'Alex Morgan',
+    corporate: 'Jordan Taylor',
+    tech: 'Riley Chen'
+  };
+
   for (const tpl of CV_CATALOG) {
-    const html = renderCvHtml(fallbackData, { templateId: tpl.id, showQr: true });
+    const html = renderCvHtml(fallbackData, { templateId: tpl.id, showQr: true, isDemoMode: true });
     assert.ok(html.includes('<!DOCTYPE html>'), `Template ${tpl.id} missing doctype`);
-    assert.ok(html.includes('Md. Nafizur Rahman'), `Template ${tpl.id} missing candidate name`);
+    const expectedName = tpl.isRecommended ? 'Md. Nafizur Rahman' : sampleNames[tpl.category];
+    assert.ok(html.includes(expectedName), `Template ${tpl.id} missing preview profile name`);
     assert.ok(html.includes('cv-sheet-container'), `Template ${tpl.id} missing sheet container`);
+    if (!tpl.isRecommended) {
+      assert.ok(html.includes('Example profile — replace with your details when editing'));
+      assert.ok(html.includes('Professional Experience'), `Template ${tpl.id} has no example experience`);
+    }
+    if (tpl.sections.includes('skills')) {
+      const expectedSkillsHeading = tpl.id === 'cv-acad-europass' ? 'Digital Skills' : 'Key Skills';
+      assert.ok(html.includes(expectedSkillsHeading), `Template ${tpl.id} missing its skills section`);
+    }
   }
+});
+
+test('CV template samples are preview-only and recommended preview retains the active profile', () => {
+  const academicTemplate = CV_CATALOG.find((template) => template.category === 'academic' && !template.isRecommended);
+  const academicPreview = renderCvHtml(fallbackData, {
+    templateId: academicTemplate.id,
+    isDemoMode: true,
+    showQr: false
+  });
+  assert.ok(academicPreview.includes('Alex Morgan'));
+  assert.ok(academicPreview.includes('Example profile — replace with your details when editing'));
+  assert.ok(academicPreview.includes('Sample article: Measuring pollinator diversity'));
+  assert.ok(!academicPreview.includes('Md. Nafizur Rahman'));
+
+  const recommendedPreview = renderCvHtml(fallbackData, {
+    templateId: 'cv-acad-flagship',
+    isDemoMode: true,
+    showQr: false
+  });
+  assert.ok(recommendedPreview.includes('Md. Nafizur Rahman'));
+  assert.ok(!recommendedPreview.includes('Alex Morgan'));
+
+  const blankWorkspace = cloneDesignWithBlankData(fallbackData, { cvTemplateId: academicTemplate.id });
+  const editorOutput = renderCvHtml(blankWorkspace, {
+    templateId: academicTemplate.id,
+    isDemoMode: false,
+    showQr: false
+  });
+  assert.ok(!editorOutput.includes('Alex Morgan'));
+  assert.ok(!editorOutput.includes('Sample article: Measuring pollinator diversity'));
 });
 
 test('Work Experience is available in all templates and respects per-CV section toggles', () => {
@@ -49,7 +95,7 @@ test('Work Experience is available in all templates and respects per-CV section 
 
   for (const tpl of CV_CATALOG) {
     assert.ok(tpl.sections.includes('experience'), `${tpl.id} should support Work Experience`);
-    const html = renderCvHtml(profile, { templateId: tpl.id, showQr: false });
+    const html = renderCvHtml(profile, { templateId: tpl.id, showQr: false, isDemoMode: false });
     assert.ok(html.includes('Professional Experience'), `${tpl.id} should render the section`);
     assert.ok(html.includes('Research Associate'), `${tpl.id} should render the position`);
     assert.ok(html.includes('Northstar Institute'), `${tpl.id} should render the employer`);
@@ -58,7 +104,8 @@ test('Work Experience is available in all templates and respects per-CV section 
   const hidden = renderCvHtml(profile, {
     templateId: 'cv-acad-europass',
     includedSections: CV_CATALOG[1].sections.filter((section) => section !== 'experience'),
-    showQr: false
+    showQr: false,
+    isDemoMode: false
   });
   assert.ok(!hidden.includes('Professional Experience'));
 });

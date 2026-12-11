@@ -9,35 +9,45 @@ import {
 } from '../security/index.js';
 import { generateQrSvg } from '../utils/qr-generator.js';
 import { VECTOR_PRINT_CSS } from '../exporters/pdf-print-exporter.js';
+import { getCvTemplateSampleProfile } from '../data/cv-template-samples.js';
 
 export function renderCvHtml(profile, options = {}) {
   const templateId = options.templateId || profile?.displayConfig?.cvTemplateId || 'cv-acad-flagship';
   const template = getCvTemplateById(templateId);
   const layout = { ...template.layout, ...(options.layoutOverrides || {}) };
   const isDemoMode = isProfileDemoMode(profile, options);
+  const isTemplateSamplePreview = isDemoMode && !template.isRecommended;
+  const renderProfile = isTemplateSamplePreview
+    ? getCvTemplateSampleProfile(template.category)
+    : profile;
 
-  const identity = profile.identity || {};
-  const links = profile.links || {};
-  const education = Array.isArray(profile.education) ? profile.education : [];
-  const workExperience = Array.isArray(profile.workExperience) ? profile.workExperience : [];
-  const languages = Array.isArray(profile.languages) ? profile.languages : [];
-  const research = Array.isArray(profile.research) ? profile.research : [];
-  const publications = Array.isArray(profile.publications) ? profile.publications : [];
-  const projects = Array.isArray(profile.projects) ? profile.projects : [];
-  const skills = profile.skills || {};
-  const certifications = Array.isArray(profile.certifications) ? profile.certifications : [];
-  const leadership = Array.isArray(profile.leadership) ? profile.leadership : [];
-  const volunteering = Array.isArray(profile.volunteering) ? profile.volunteering : [];
-  const awards = Array.isArray(profile.awards) ? profile.awards : [];
-  const references = Array.isArray(profile.references) ? profile.references : [];
-  const customSections = Array.isArray(profile.customSections) ? profile.customSections : [];
+  const identity = renderProfile.identity || {};
+  const links = renderProfile.links || {};
+  const education = Array.isArray(renderProfile.education) ? renderProfile.education : [];
+  const workExperience = Array.isArray(renderProfile.workExperience) ? renderProfile.workExperience : [];
+  const languages = Array.isArray(renderProfile.languages) ? renderProfile.languages : [];
+  const research = Array.isArray(renderProfile.research) ? renderProfile.research : [];
+  const publications = Array.isArray(renderProfile.publications) ? renderProfile.publications : [];
+  const projects = Array.isArray(renderProfile.projects) ? renderProfile.projects : [];
+  const skills = renderProfile.skills || {};
+  const skillNames = Object.values(skills)
+    .flatMap((category) => Array.isArray(category?.skills)
+      ? category.skills.map((skill) => (typeof skill === 'string' ? skill : skill?.name))
+      : [])
+    .filter(Boolean);
+  const certifications = Array.isArray(renderProfile.certifications) ? renderProfile.certifications : [];
+  const leadership = Array.isArray(renderProfile.leadership) ? renderProfile.leadership : [];
+  const volunteering = Array.isArray(renderProfile.volunteering) ? renderProfile.volunteering : [];
+  const awards = Array.isArray(renderProfile.awards) ? renderProfile.awards : [];
+  const references = Array.isArray(renderProfile.references) ? renderProfile.references : [];
+  const customSections = Array.isArray(renderProfile.customSections) ? renderProfile.customSections : [];
 
   const showQr = options.showQr !== undefined ? options.showQr : (layout.hasQr !== false);
   const qrTarget = options.qrTarget || links.personalWebsite || (isDemoMode ? 'https://mdnafizurrahman8024.github.io/' : '');
   const qrSvg = (showQr && qrTarget) ? generateQrSvg(qrTarget, { size: 76, color: layout.primaryColor || '#0d9488' }) : '';
 
   // Filter sections if specified by a multi-CV profile
-  const includedSections = options.includedSections || template.sections || [
+  const includedSections = isTemplateSamplePreview ? template.sections : options.includedSections || template.sections || [
     'education', 'experience', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
   ];
   const isSecActive = (secKey) => includedSections.includes(secKey);
@@ -454,6 +464,12 @@ export function renderCvHtml(profile, options = {}) {
 
   <main class="cv-sheet-container" id="cv-root">
 
+    ${isTemplateSamplePreview ? `
+      <div style="margin-bottom: 12px; padding: 6px 10px; border: 1px solid var(--divider); color: var(--text-muted); font-size: 8pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;">
+        Example profile — replace with your details when editing
+      </div>
+    ` : ''}
+
     <!-- Top Header -->
     <header class="cv-header-wrap">
       ${showQr && qrSvg ? `
@@ -485,6 +501,15 @@ export function renderCvHtml(profile, options = {}) {
         </div>
       ` : ''}
     </header>
+
+    ${!isEuropass && isSecActive('skills') && skillNames.length ? `
+      <section class="cv-section-block">
+        <h2 class="cv-section-title">Key Skills</h2>
+        <ul class="cv-entry-bullets">
+          ${skillNames.map((skill) => `<li>${escapeHtml(skill)}</li>`).join('')}
+        </ul>
+      </section>
+    ` : ''}
 
     ${isEuropass ? `
     <!-- Europass Structured Two-Column View -->
