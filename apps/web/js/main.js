@@ -33,9 +33,10 @@ import {
   sendNoteToTarget,
   formatNoteDate
 } from '../../../core/ui/notes-scratchpad.js';
-import { loadPrivateVault, savePrivateVault, updatePrivateVault, workspaceStore } from '../../../core/storage/index.js';
+import { loadPrivateVault, savePrivateVault, updatePrivateVault, updateWorkspace, workspaceStore } from '../../../core/storage/index.js';
 import { DEMO_LOCK_MESSAGE } from '../../../core/security/demo-lock.js';
 import { getPreviewPrintBridgeScript, PREVIEW_PRINT_MESSAGE } from '../../../core/security/preview-bridge.js';
+import { QR_MAX_BYTES } from '../../../core/utils/qr-generator.js';
 import { VisualEditorController } from '../../../core/ui/visual-editor.js';
 import { LivePreviewController } from '../../../core/ui/live-preview.js';
 import { CapturePanelController } from '../../../core/ui/capture-panel.js';
@@ -61,6 +62,8 @@ let activePortfolioTemplateId = workspaceStore.getState().activePortfolioTemplat
 let activeCvTemplateId = workspaceStore.getState().activeCvTemplateId;
 let activeCvProfileId = workspaceStore.getState().activeCvProfileId;
 let activeLetterModeId = 'sop';
+let activeRichTextTarget = null;
+let richTextSelection = { start: 0, end: 0 };
 let activeLetterDraftId = null;
 let webNotes = [];
 let activeWebNoteId = null;
@@ -70,6 +73,7 @@ let showQr = true;
 let showCvPhoto = true;
 let includeLetterhead = true;
 let activeViewport = 'laptop';
+let cvViewportRenderTimer = null;
 let activeCategory = 'all';
 let activeTheme = 'dark';
 let searchQuery = '';
@@ -141,6 +145,24 @@ const dom = {
   cvHeaderTools: document.getElementById('cv-header-tools'),
   selectCvProfile: document.getElementById('select-cv-profile'),
   btnToggleQr: document.getElementById('btn-toggle-qr'),
+  qrEditor: document.getElementById('cv-qr-editor'),
+  qrEditorFields: document.getElementById('cv-qr-editor-fields'),
+  qrContent: document.getElementById('cv-qr-content'),
+  qrLabel: document.getElementById('cv-qr-label'),
+  qrByteCount: document.getElementById('cv-qr-byte-count'),
+  qrWorkspaceHint: document.getElementById('cv-qr-workspace-hint'),
+  qrSaveStatus: document.getElementById('cv-qr-save-status'),
+  btnSaveQrSettings: document.getElementById('btn-save-qr-settings'),
+  cvStyleFontScale: document.getElementById('cv-style-font-scale'),
+  cvStyleFontScaleValue: document.getElementById('cv-style-font-scale-value'),
+  cvStyleMargin: document.getElementById('cv-style-margin'),
+  cvStyleMarginValue: document.getElementById('cv-style-margin-value'),
+  cvStylePhotoSize: document.getElementById('cv-style-photo-size'),
+  cvStylePhotoSizeValue: document.getElementById('cv-style-photo-size-value'),
+  cvStyleQrSize: document.getElementById('cv-style-qr-size'),
+  cvStyleQrSizeValue: document.getElementById('cv-style-qr-size-value'),
+  cvStylePhotoSide: document.getElementById('cv-style-photo-side'),
+  cvStyleQrSide: document.getElementById('cv-style-qr-side'),
   btnTogglePhoto: document.getElementById('btn-toggle-photo'),
   btnToggleXray: document.getElementById('btn-toggle-xray'),
   btnPrintPdf: document.getElementById('btn-print-pdf'),
@@ -213,6 +235,10 @@ const dom = {
   letterInputRecipient: document.getElementById('letter-input-recipient'),
   letterInputSubject: document.getElementById('letter-input-subject'),
   letterInputBody: document.getElementById('letter-input-body'),
+  letterStyleScale: document.getElementById('letter-style-scale'),
+  letterStyleScaleValue: document.getElementById('letter-style-scale-value'),
+  letterStyleMargin: document.getElementById('letter-style-margin'),
+  letterStyleMarginValue: document.getElementById('letter-style-margin-value'),
   letterInputSignoff: document.getElementById('letter-input-signoff'),
   aiChips: document.querySelectorAll('.btn-ai-chip'),
 
@@ -360,6 +386,13 @@ function setViewport(viewport) {
   if (vibeLivePreview) {
     vibeLivePreview.setViewport(viewport);
   }
+  if (studioMode === 'cv') {
+    window.clearTimeout(cvViewportRenderTimer);
+    cvViewportRenderTimer = window.setTimeout(() => {
+      cvViewportRenderTimer = null;
+      if (studioMode === 'cv') updatePreview();
+    }, 350);
+  }
   autoFitPreview();
 }
 
@@ -382,6 +415,7 @@ function updatePreview() {
       templateId: state.activeCvTemplateId,
       showQr,
       showPhoto: showCvPhoto,
+      previewViewport: activeViewport,
       includedSections: activeCvProf?.includedSections,
       isDemoMode: state.isDemoMode
     });
@@ -1169,6 +1203,10 @@ function loadSelectedDraft(id) {
   dom.letterInputSubject.value = draft.subject || '';
   dom.letterInputBody.value = draft.content || '';
   dom.letterInputSignoff.value = draft.signoff || '';
+  dom.letterStyleScale.value = String(draft.style?.fontScale || 100);
+  dom.letterStyleMargin.value = String(draft.style?.marginMm || 16);
+  dom.letterStyleScaleValue.value = `${dom.letterStyleScale.value}%`;
+  dom.letterStyleMarginValue.value = `${dom.letterStyleMargin.value} mm`;
 
   updateLetterStats();
   renderDraftsList();
@@ -1189,6 +1227,7 @@ function handleSaveDraft() {
   draft.subject = dom.letterInputSubject.value.trim();
   draft.content = dom.letterInputBody.value;
   draft.signoff = dom.letterInputSignoff.value;
+  draft.style = { fontScale: Number(dom.letterStyleScale.value), marginMm: Number(dom.letterStyleMargin.value) };
 
   if (activeLetterDraftId) draft.id = activeLetterDraftId;
 
@@ -1221,6 +1260,8 @@ function getLetterExportData() {
     subject: dom.letterInputSubject.value.trim(),
     paragraphs: dom.letterInputBody.value.split('\n\n').filter(Boolean),
     signoff: dom.letterInputSignoff.value.trim(),
+    fontScale: Number(dom.letterStyleScale.value),
+    marginMm: Number(dom.letterStyleMargin.value),
     showLetterhead: includeLetterhead,
     modeId: activeLetterModeId
   };
@@ -2011,6 +2052,7 @@ function closeAtsXRayModal() {
 }
 
 function initEventListeners() {
+  initRichTextToolbars();
   document.querySelectorAll('.mode-tab').forEach((tab) => {
     tab.addEventListener('click', () => {
       const mode = tab.getAttribute('data-mode');
@@ -2116,6 +2158,126 @@ function initEventListeners() {
     });
   }
 
+  if (dom.qrEditor && dom.qrEditorFields && dom.qrContent && dom.qrLabel && dom.qrByteCount && dom.btnSaveQrSettings) {
+    const cvStyleControls = [
+      dom.cvStyleFontScale,
+      dom.cvStyleMargin,
+      dom.cvStylePhotoSize,
+      dom.cvStyleQrSize,
+      dom.cvStylePhotoSide,
+      dom.cvStyleQrSide
+    ].filter(Boolean);
+
+    const syncCvStyleLabels = () => {
+      if (dom.cvStyleFontScaleValue) dom.cvStyleFontScaleValue.textContent = `${dom.cvStyleFontScale.value}%`;
+      if (dom.cvStyleMarginValue) dom.cvStyleMarginValue.textContent = `${dom.cvStyleMargin.value} mm`;
+      if (dom.cvStylePhotoSizeValue) dom.cvStylePhotoSizeValue.textContent = `${dom.cvStylePhotoSize.value} px`;
+      if (dom.cvStyleQrSizeValue) dom.cvStyleQrSizeValue.textContent = `${dom.cvStyleQrSize.value} px`;
+    };
+
+    const updateQrByteCount = () => {
+      const byteLength = new TextEncoder().encode(dom.qrContent.value).length;
+      const isTooLong = byteLength > QR_MAX_BYTES;
+      dom.qrByteCount.textContent = `${byteLength}/${QR_MAX_BYTES} UTF-8 bytes`;
+      dom.qrByteCount.classList.toggle('is-invalid', isTooLong);
+      dom.btnSaveQrSettings.disabled = workspaceStore.getState().isDemoMode || isTooLong;
+      if (isTooLong) {
+        dom.qrSaveStatus.textContent = `QR content exceeds the ${QR_MAX_BYTES}-byte limit.`;
+      } else if (dom.qrSaveStatus.textContent.startsWith('QR content exceeds')) {
+        dom.qrSaveStatus.textContent = '';
+      }
+    };
+
+    const syncQrEditor = () => {
+      const state = workspaceStore.getState();
+      const savedQrSettings = state.profile?.displayConfig?.cvQr;
+      const defaultContent = state.profile?.links?.personalWebsite
+        || (state.isDemoMode ? 'https://mdnafizurrahman8024.github.io/' : '');
+
+      dom.qrContent.value = !state.isDemoMode && typeof savedQrSettings?.content === 'string'
+        ? savedQrSettings.content
+        : defaultContent;
+      dom.qrLabel.value = !state.isDemoMode && typeof savedQrSettings?.label === 'string'
+        ? savedQrSettings.label
+        : 'Portfolio';
+      const savedCvStyle = state.profile?.displayConfig?.cvStyle || {};
+      dom.cvStyleFontScale.value = String(savedCvStyle.fontScale || 100);
+      dom.cvStyleMargin.value = String(savedCvStyle.marginMm || 14);
+      dom.cvStylePhotoSize.value = String(savedCvStyle.photoSize || 65);
+      dom.cvStyleQrSize.value = String(savedCvStyle.qrSize || 76);
+      dom.cvStylePhotoSide.value = savedCvStyle.photoSide === 'right' ? 'right' : 'left';
+      dom.cvStyleQrSide.value = savedCvStyle.qrSide === 'left' ? 'left' : 'right';
+      dom.qrEditorFields.disabled = state.isDemoMode;
+      dom.qrWorkspaceHint.textContent = state.isDemoMode
+        ? 'The demo QR uses your portfolio. Create an editable workspace to customize it.'
+        : 'QR settings are saved with this workspace profile.';
+      updateQrByteCount();
+      syncCvStyleLabels();
+    };
+
+    dom.qrEditor.addEventListener('toggle', () => {
+      if (dom.qrEditor.open) {
+        dom.qrSaveStatus.textContent = '';
+        syncQrEditor();
+      }
+    });
+    dom.qrContent.addEventListener('input', updateQrByteCount);
+    cvStyleControls.forEach((control) => control.addEventListener('input', syncCvStyleLabels));
+    cvStyleControls.forEach((control) => control.addEventListener('change', syncCvStyleLabels));
+    dom.btnSaveQrSettings.addEventListener('click', async () => {
+      const state = workspaceStore.getState();
+      if (state.isDemoMode) {
+        dom.qrSaveStatus.textContent = 'Create an editable workspace before changing QR settings.';
+        return;
+      }
+
+      const content = dom.qrContent.value;
+      const byteLength = new TextEncoder().encode(content).length;
+      if (byteLength > QR_MAX_BYTES) {
+        dom.qrSaveStatus.textContent = `QR content exceeds the ${QR_MAX_BYTES}-byte limit.`;
+        updateQrByteCount();
+        return;
+      }
+
+      const nextProfile = JSON.parse(JSON.stringify(state.profile));
+      nextProfile.displayConfig = {
+        ...(nextProfile.displayConfig || {}),
+        cvQr: {
+          content,
+          label: dom.qrLabel.value.trim()
+        },
+        cvStyle: {
+          fontScale: Number(dom.cvStyleFontScale.value),
+          marginMm: Number(dom.cvStyleMargin.value),
+          photoSize: Number(dom.cvStylePhotoSize.value),
+          qrSize: Number(dom.cvStyleQrSize.value),
+          photoSide: dom.cvStylePhotoSide.value,
+          qrSide: dom.cvStyleQrSide.value
+        }
+      };
+      nextProfile.meta = {
+        ...(nextProfile.meta || {}),
+        lastModified: new Date().toISOString()
+      };
+
+      dom.btnSaveQrSettings.disabled = true;
+      dom.qrSaveStatus.textContent = 'Saving QR settings...';
+      try {
+        await updateWorkspace({ activeProfile: nextProfile });
+        await updatePrivateVault({ profile: nextProfile, isCustom: true });
+        workspaceStore.dispatch({ type: 'UPDATE_PROFILE', profile: nextProfile, isDemoMode: false });
+        dom.qrSaveStatus.textContent = 'QR settings saved to this workspace.';
+      } catch (error) {
+        console.error('[CV QR settings] Unable to save QR settings:', error);
+        dom.qrSaveStatus.textContent = 'Save failed. Please retry; your changes were not confirmed.';
+      } finally {
+        updateQrByteCount();
+      }
+    });
+
+    syncQrEditor();
+  }
+
   dom.btnToggleXray.addEventListener('click', openAtsXRayModal);
   dom.btnCloseXray.addEventListener('click', closeAtsXRayModal);
   dom.xrayModal.addEventListener('click', (e) => {
@@ -2155,6 +2317,8 @@ function initEventListeners() {
   dom.btnAssembleDraft.addEventListener('click', assembleCurrentLetterDraft);
 
   dom.letterInputBody.addEventListener('input', updateLetterStats);
+  dom.letterStyleScale.addEventListener('input', () => { dom.letterStyleScaleValue.value = `${dom.letterStyleScale.value}%`; });
+  dom.letterStyleMargin.addEventListener('input', () => { dom.letterStyleMarginValue.value = `${dom.letterStyleMargin.value} mm`; });
   dom.letterInputSubject.addEventListener('input', () => {
     dom.letterSaveIndicator.innerHTML = '<i class="fa-solid fa-pen"></i> Editing...';
   });
@@ -2285,6 +2449,62 @@ function initEventListeners() {
       dom.lettersCanvas.style.display = 'flex';
     });
   }
+}
+
+function initRichTextToolbars() {
+  document.addEventListener('focusin', (event) => {
+    if (event.target instanceof HTMLTextAreaElement && event.target.closest('#letter-sheet-paper')) {
+      activeRichTextTarget = event.target;
+      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+    }
+  });
+  document.addEventListener('select', (event) => {
+    if (event.target === activeRichTextTarget) {
+      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+    }
+  }, true);
+  document.addEventListener('keyup', (event) => {
+    if (event.target === activeRichTextTarget) {
+      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+    }
+  }, true);
+  document.addEventListener('mouseup', (event) => {
+    if (event.target === activeRichTextTarget) {
+      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+    }
+  }, true);
+  document.addEventListener('mousedown', (event) => {
+    if (event.target.closest('#letter-sheet-paper [data-rich-toolbar] button')) event.preventDefault();
+  });
+
+  const applyMarkup = (open, close) => {
+    const target = activeRichTextTarget;
+    if (!target?.isConnected) return;
+    const start = Math.min(richTextSelection.start, target.value.length);
+    const end = Math.min(richTextSelection.end, target.value.length);
+    const selected = target.value.slice(start, end);
+    target.setRangeText(`${open}${selected}${close}`, start, end, 'select');
+    const cursor = start + open.length + selected.length;
+    target.setSelectionRange(selected ? cursor + close.length : start + open.length, selected ? cursor + close.length : start + open.length);
+    richTextSelection = { start: target.selectionStart, end: target.selectionEnd };
+    target.dispatchEvent(new Event('input', { bubbles: true }));
+    target.focus();
+  };
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-rich-format]');
+    if (!button?.closest('#letter-sheet-paper')) return;
+    const pairs = { bold: ['**', '**'], italic: ['*', '*'], underline: ['__', '__'] };
+    const pair = pairs[button.dataset.richFormat];
+    if (pair) applyMarkup(...pair);
+  });
+  document.addEventListener('change', (event) => {
+    if (event.target.closest('#letter-sheet-paper') && event.target.matches('[data-rich-color]')) {
+      applyMarkup(`[color=${event.target.value}]`, '[/color]');
+    } else if (event.target.closest('#letter-sheet-paper') && event.target.matches('[data-rich-size]')) {
+      applyMarkup(`[size=${event.target.value}]`, '[/size]');
+    }
+  });
 }
 
 function bindWorkspaceStore() {

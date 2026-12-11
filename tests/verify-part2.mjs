@@ -3,13 +3,106 @@ import assert from 'node:assert/strict';
 import { inflateRawSync } from 'node:zlib';
 import { CV_CATALOG, getCvTemplateById, getCvTemplatesByCategory } from '../core/templates/cv-catalog.js';
 import { renderCvHtml } from '../core/engines/cv-engine.js';
+import { renderPortfolioHtml } from '../core/engines/portfolio-engine.js';
+import { exportLetterDocx, renderLetterHtml } from '../core/exporters/letter-exporter.js';
+import { LivePreviewController } from '../core/ui/live-preview.js';
 import { generateDocxBlob, generateResumeDocxBlob } from '../core/exporters/docx-exporter.js';
-import { generateQrSvg, generateQrMatrix } from '../core/utils/qr-generator.js';
+import { generateQrSvg, generateQrMatrix, QR_MAX_BYTES } from '../core/utils/qr-generator.js';
+import { renderRichTextHtml, renderRichTextDocx } from '../core/utils/rich-text.js';
 import { runAtsXRay } from '../core/engines/ats-xray.js';
 import { getCvProfiles, createCvProfile, syncCvToMaster, pullMasterToCv } from '../core/engines/cv-profile-manager.js';
 import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
 import { getCvTemplateSampleProfile } from '../core/data/cv-template-samples.js';
 import fallbackData from '../core/data/mother-fallback.json' with { type: 'json' };
+
+function decodeGeneratedQrMatrix(matrix) {
+  const size = matrix.length;
+  const version = (size - 17) / 4;
+  const dataCodewords = version === 3 ? 55 : (version === 4 ? 80 : 108);
+  const eccCodewords = version === 3 ? 15 : (version === 4 ? 20 : 26);
+  const reserved = Array.from({ length: size }, () => new Array(size).fill(false));
+  const reserve = (row, col) => {
+    if (row >= 0 && row < size && col >= 0 && col < size) reserved[row][col] = true;
+  };
+
+  for (const [row, col] of [[0, 0], [0, size - 7], [size - 7, 0]]) {
+    for (let dr = -1; dr <= 7; dr++) {
+      for (let dc = -1; dc <= 7; dc++) reserve(row + dr, col + dc);
+    }
+  }
+  const alignment = size - 7;
+  for (let dr = -2; dr <= 2; dr++) {
+    for (let dc = -2; dc <= 2; dc++) reserve(alignment + dr, alignment + dc);
+  }
+  for (let i = 8; i < size - 8; i++) {
+    reserve(6, i);
+    reserve(i, 6);
+  }
+  for (let col = 0; col <= 8; col++) if (col !== 6) reserve(8, col);
+  for (let row = 7; row >= 0; row--) if (row !== 6) reserve(row, 8);
+  for (let row = size - 1; row >= size - 7; row--) reserve(row, 8);
+  for (let col = size - 8; col < size; col++) reserve(8, col);
+  reserve(4 * version + 9, 8);
+
+  const bits = [];
+  let direction = -1;
+  for (let col = size - 1; col > 0; col -= 2) {
+    if (col === 6) col--;
+    for (let step = 0; step < size; step++) {
+      const row = direction === -1 ? size - 1 - step : step;
+      for (const c of [col, col - 1]) {
+        if (!reserved[row][c]) bits.push(matrix[row][c] ^ (((row + c) % 2 === 0) ? 1 : 0));
+      }
+    }
+    direction = -direction;
+  }
+
+  const totalCodewords = dataCodewords + eccCodewords;
+  const codewords = [];
+  for (let i = 0; i < totalCodewords * 8; i += 8) {
+    codewords.push(bits.slice(i, i + 8).reduce((value, bit) => (value << 1) | bit, 0));
+  }
+  const dataBits = codewords.slice(0, dataCodewords).flatMap((byte) =>
+    Array.from({ length: 8 }, (_, bit) => (byte >> (7 - bit)) & 1)
+  );
+  assert.equal(dataBits.slice(0, 4).join(''), '0100', 'QR payload uses byte mode');
+  const exp = new Uint8Array(512);
+  const log = new Uint8Array(256);
+  let x = 1;
+  for (let i = 0; i < 255; i++) {
+    exp[i] = x;
+    exp[i + 255] = x;
+    log[x] = i;
+    x <<= 1;
+    if (x & 256) x ^= 0x11d;
+  }
+  const multiply = (a, b) => a === 0 || b === 0 ? 0 : exp[log[a] + log[b]];
+  const syndromes = [];
+  for (let root = 0; root < eccCodewords; root++) {
+    let syndrome = 0;
+    for (const byte of codewords) syndrome = multiply(syndrome, exp[root]) ^ byte;
+    syndromes.push(syndrome);
+  }
+
+  const byteLength = dataBits.slice(4, 12).reduce((value, bit) => (value << 1) | bit, 0);
+  const payload = [];
+  for (let i = 0; i < byteLength; i++) {
+    payload.push(dataBits.slice(12 + i * 8, 20 + i * 8).reduce((value, bit) => (value << 1) | bit, 0));
+  }
+  return { payload: new TextDecoder().decode(new Uint8Array(payload)), syndromes, dataCodewords: codewords.slice(0, dataCodewords) };
+}
+
+function expectedQrDataCodewords(text, count) {
+  const bytes = new TextEncoder().encode(text);
+  const bits = [0, 1, 0, 0];
+  for (let bit = 7; bit >= 0; bit--) bits.push((bytes.length >> bit) & 1);
+  for (const byte of bytes) for (let bit = 7; bit >= 0; bit--) bits.push((byte >> bit) & 1);
+  while (bits.length % 8) bits.push(0);
+  const words = [];
+  for (let i = 0; i < bits.length; i += 8) words.push(bits.slice(i, i + 8).reduce((value, bit) => (value << 1) | bit, 0));
+  for (let i = 0; words.length < count; i++) words.push(i % 2 ? 0x11 : 0xec);
+  return words;
+}
 
 function readDocxDocumentXml(buffer) {
   let offset = 0;
@@ -48,22 +141,11 @@ test('CV Catalog contains 30 distinct role templates across 3 categories', () =>
 });
 
 test('renderCvHtml renders successfully for every one of the 30 templates', () => {
-  const sampleNames = {
-    academic: 'Alex Morgan',
-    corporate: 'Jordan Taylor',
-    tech: 'Riley Chen'
-  };
-
   for (const tpl of CV_CATALOG) {
     const html = renderCvHtml(fallbackData, { templateId: tpl.id, showQr: true, isDemoMode: true });
     assert.ok(html.includes('<!DOCTYPE html>'), `Template ${tpl.id} missing doctype`);
-    const expectedName = tpl.isRecommended ? 'Md. Nafizur Rahman' : sampleNames[tpl.category];
-    assert.ok(html.includes(expectedName), `Template ${tpl.id} missing preview profile name`);
+    assert.ok(html.includes('Md. Nafizur Rahman'), `Template ${tpl.id} missing the active profile name`);
     assert.ok(html.includes('cv-sheet-container'), `Template ${tpl.id} missing sheet container`);
-    if (!tpl.isRecommended) {
-      assert.ok(html.includes('Example profile — replace with your details when editing'));
-      assert.ok(html.includes('Professional Experience'), `Template ${tpl.id} has no example experience`);
-    }
     if (tpl.sections.includes('skills')) {
       const expectedSkillsHeading = tpl.id === 'cv-acad-europass' ? 'Digital Skills' : 'Key Skills';
       assert.ok(html.includes(expectedSkillsHeading), `Template ${tpl.id} missing its skills section`);
@@ -96,32 +178,18 @@ test('academic CV templates render distinct layouts in their configured section 
   }
 });
 
-test('CV template samples are preview-only and recommended preview retains the active profile', () => {
+test('all CV template previews use the active profile', () => {
   const academicTemplate = CV_CATALOG.find((template) => template.category === 'academic' && !template.isRecommended);
-  const academicPreview = renderCvHtml(fallbackData, {
-    templateId: academicTemplate.id,
-    isDemoMode: true,
-    showQr: false
-  });
-  assert.ok(academicPreview.includes('Alex Morgan'));
-  assert.ok(academicPreview.includes('Example profile — replace with your details when editing'));
-  assert.ok(academicPreview.includes('Sample article: Measuring pollinator diversity'));
-  assert.ok(!academicPreview.includes('Md. Nafizur Rahman'));
+  const academicPreview = renderCvHtml(fallbackData, { templateId: academicTemplate.id, isDemoMode: true, showQr: false });
+  assert.ok(academicPreview.includes('Md. Nafizur Rahman'));
+  assert.ok(!academicPreview.includes('Alex Morgan'));
 
-  const recommendedPreview = renderCvHtml(fallbackData, {
-    templateId: 'cv-acad-flagship',
-    isDemoMode: true,
-    showQr: false
-  });
+  const recommendedPreview = renderCvHtml(fallbackData, { templateId: 'cv-acad-flagship', isDemoMode: true, showQr: false });
   assert.ok(recommendedPreview.includes('Md. Nafizur Rahman'));
   assert.ok(!recommendedPreview.includes('Alex Morgan'));
 
   const blankWorkspace = cloneDesignWithBlankData(fallbackData, { cvTemplateId: academicTemplate.id });
-  const editorOutput = renderCvHtml(blankWorkspace, {
-    templateId: academicTemplate.id,
-    isDemoMode: false,
-    showQr: false
-  });
+  const editorOutput = renderCvHtml(blankWorkspace, { templateId: academicTemplate.id, isDemoMode: false, showQr: false });
   assert.ok(!editorOutput.includes('Alex Morgan'));
   assert.ok(!editorOutput.includes('Sample article: Measuring pollinator diversity'));
 });
@@ -171,7 +239,11 @@ test('CV header reserves separate space for the photo and portfolio QR code', ()
   const profile = {
     ...fallbackData,
     identity: { ...fallbackData.identity, cvPhoto: 'https://example.org/profile.jpg' },
-    links: { ...fallbackData.links, personalWebsite: 'https://portfolio.example.org/alex' }
+    links: { ...fallbackData.links, personalWebsite: 'https://demo.example.org/home' },
+    displayConfig: {
+      ...fallbackData.displayConfig,
+      cvQr: { content: 'https://portfolio.example.org/alex', label: 'Research Portfolio' }
+    }
   };
   const html = renderCvHtml(profile, {
     templateId: 'cv-acad-flagship',
@@ -180,14 +252,77 @@ test('CV header reserves separate space for the photo and portfolio QR code', ()
     isDemoMode: false
   });
 
-  assert.ok(html.includes('<header class="cv-header-wrap cv-header-centered">'));
+  assert.ok(html.includes('cv-header-has-photo cv-header-has-qr'));
+  assert.ok(html.includes('<div class="cv-photo-corner">'));
+  assert.ok(html.indexOf('<div class="cv-photo-corner">') < html.indexOf('<div class="cv-header-main">'));
+  assert.ok(html.indexOf('<div class="cv-header-main">') < html.indexOf('<div class="cv-qr-corner">'));
   assert.ok(html.includes('<div class="cv-header-main">'));
-  assert.ok(html.includes('<div class="cv-header-visuals">'));
+  assert.match(html, /\.cv-header-wrap\.cv-header-has-left-visuals\.cv-header-has-right-visuals\s*\{\s*grid-template-columns: auto minmax\(0, 1fr\) auto;\s*grid-template-areas: "visual-left main visual-right";/);
+  assert.match(html, /@media \(max-width: 560px\) \{[\s\S]*?grid-template-areas:\s*"main main"\s*"visual-left visual-right";/);
   assert.ok(html.includes('<div class="cv-qr-frame">'));
   assert.ok(html.includes('aria-label="QR Code to https://portfolio.example.org/alex"'));
-  assert.ok(html.includes('>Portfolio</div>'));
+  assert.ok(html.includes('>Research Portfolio</div>'));
   assert.ok(!html.includes('Live Evidence'));
   assert.ok(!html.includes('right: 95px'));
+
+  const demoSampleHtml = renderCvHtml(profile, {
+    templateId: 'cv-acad-europass',
+    showQr: true,
+    isDemoMode: true
+  });
+  assert.ok(demoSampleHtml.includes('aria-label="QR Code to https://demo.example.org/home"'));
+});
+
+test('mobile CV live preview uses a phone-width viewport', () => {
+  const preview = new LivePreviewController({
+    mode: 'cv',
+    viewport: 'mobile',
+    profile: fallbackData,
+    isDemoMode: false,
+    showQr: true,
+    showPhoto: true
+  });
+  const html = preview.generateHtml();
+
+  assert.ok(html.includes('<meta name="viewport" content="width=390, initial-scale=1.0">'));
+  assert.match(html, /@media \(max-width: 560px\) \{[\s\S]*?grid-template-areas:\s*"main main"\s*"visual-left visual-right";/);
+});
+
+test('CV QR payload rejects unsupported length instead of silently truncating', () => {
+  const maxPayload = 'x'.repeat(QR_MAX_BYTES);
+  assert.equal(generateQrMatrix(maxPayload).length, 37);
+  assert.throws(() => generateQrMatrix(`${maxPayload}x`), {
+    name: 'RangeError',
+    message: `QR payload exceeds the ${QR_MAX_BYTES}-byte capacity.`
+  });
+
+  const profile = {
+    ...fallbackData,
+    displayConfig: {
+      ...fallbackData.displayConfig,
+      cvQr: { content: 'x'.repeat(QR_MAX_BYTES + 1), label: 'Too long' }
+    }
+  };
+  const html = renderCvHtml(profile, { showQr: true, isDemoMode: false });
+  assert.ok(html.includes(`QR content is ${QR_MAX_BYTES + 1} bytes. Maximum is ${QR_MAX_BYTES}.`));
+  assert.ok(!html.includes('cv-smart-qr-svg'));
+});
+
+test('generated portfolio QR matrices decode their payload and pass Reed-Solomon checks', () => {
+  const payloads = [
+    'https://mdnafizurrahman8024.github.io/',
+    'x'.repeat(54),
+    'x'.repeat(79),
+    'x'.repeat(QR_MAX_BYTES)
+  ];
+  for (const payload of payloads) {
+    const matrix = generateQrMatrix(payload);
+    const decoded = decodeGeneratedQrMatrix(matrix);
+    const dataCodewordCount = matrix.length === 29 ? 55 : (matrix.length === 33 ? 80 : 108);
+    assert.equal(decoded.payload, payload);
+    assert.deepEqual(decoded.dataCodewords, expectedQrDataCodewords(payload, dataCodewordCount));
+    assert.ok(decoded.syndromes.every((syndrome) => syndrome === 0), `Reed–Solomon check failed for ${payload.length}-byte QR`);
+  }
 });
 
 test('cv-acad-europass renders an editable five-skill CEFR language table', () => {
@@ -256,6 +391,7 @@ test('generateDocxBlob produces valid OpenXML ZIP archive with document.xml', ()
 
 test('academic CV DOCX follows the selected layout and section order', () => {
   const sample = getCvTemplateSampleProfile('academic');
+  sample.displayConfig = { cvStyle: { fontScale: 110, marginMm: 18 } };
   const researchXml = readDocxDocumentXml(generateDocxBlob(sample, { templateId: 'cv-acad-postdoc' }));
   const europassXml = readDocxDocumentXml(generateDocxBlob(sample, { templateId: 'cv-acad-europass' }));
 
@@ -269,13 +405,18 @@ test('academic CV DOCX follows the selected layout and section order', () => {
   assert.ok(europassXml.includes('<w:jc w:val="left"/>'));
   assert.ok(europassXml.includes('<w:color w:val="003399"/>'));
   assert.ok(europassXml.includes('English'));
+  assert.ok(researchXml.includes('<w:pgMar w:top="1021" w:right="1021" w:bottom="1021" w:left="1021"/>'));
+  assert.ok(researchXml.includes('<w:sz w:val="37"/>'));
 });
 
 test('generateResumeDocxBlob creates a concise, ATS-friendly professional document', () => {
   const sample = getCvTemplateSampleProfile('corporate');
   const profile = {
     ...sample,
-    identity: { ...sample.identity, fullName: '<Jordan & Taylor>' }
+    identity: { ...sample.identity, fullName: '<Jordan & Taylor>' },
+    research: [{ title: 'Companion animal AMR stewardship', period: 'Aug 2026–Present', role: 'Principal Investigator', summary: '**Bold finding**, *scientific term*, __emphasis__, [color=#0D9488]highlight[/color], [size=16]large[/size]' }],
+    publications: [{ title: 'Veterinary antimicrobial stewardship', year: 2026, journal: 'Example Journal' }],
+    displayConfig: { cvStyle: { fontScale: 110, marginMm: 20 } }
   };
   const resumeXml = readDocxDocumentXml(generateResumeDocxBlob(profile));
 
@@ -283,6 +424,8 @@ test('generateResumeDocxBlob creates a concise, ATS-friendly professional docume
     'Professional Summary',
     'Key Skills',
     'Professional Experience',
+    'Research Experience',
+    'Selected Publications',
     'Selected Projects',
     'Education',
     'Certifications',
@@ -293,8 +436,45 @@ test('generateResumeDocxBlob creates a concise, ATS-friendly professional docume
   assert.ok(resumeXml.includes('reduced average case turnaround by 18%'));
   assert.ok(resumeXml.includes('Project planning'));
   assert.ok(resumeXml.includes('&lt;Jordan &amp; Taylor&gt;'));
+  assert.ok(resumeXml.includes('Companion animal AMR stewardship'));
+  assert.ok(resumeXml.includes('Veterinary antimicrobial stewardship'));
+  assert.ok(resumeXml.includes('<w:b/>') && resumeXml.includes('<w:i/>') && resumeXml.includes('<w:u w:val="single"/>'));
+  assert.ok(resumeXml.includes('<w:color w:val="0D9488"/>') && resumeXml.includes('<w:sz w:val="35"/>'));
+  assert.ok(resumeXml.includes('<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"/>'));
+  assert.ok(resumeXml.includes('<w:sz w:val="40"/>'), 'saved text scale applies to Word font sizes');
   assert.ok(!resumeXml.includes('Academic References'));
   assert.ok(!resumeXml.includes('Publications &amp; Protocols'));
+});
+
+test('Rich text formatting stays escaped and renders in CV, portfolio, SOP and DOCX outputs', () => {
+  const source = '**Bold** *italic* __underlined__ [color=#AABBCC]color[/color] [size=18]large[/size] <script>safe</script>';
+  const html = renderRichTextHtml(source);
+  const docx = renderRichTextDocx(source);
+  assert.ok(html.includes('<strong>Bold</strong>'));
+  assert.ok(html.includes('<em>italic</em>') && html.includes('<u>underlined</u>'));
+  assert.ok(html.includes('color:#AABBCC') && html.includes('font-size:18pt'));
+  assert.ok(!html.includes('<script>') && html.includes('&lt;script&gt;'));
+  assert.ok(docx.includes('<w:b/>') && docx.includes('<w:i/>') && docx.includes('<w:u w:val="single"/>'));
+  assert.ok(docx.includes('<w:color w:val="AABBCC"/>') && docx.includes('<w:sz w:val="36"/>'));
+
+  const cvProfile = { ...fallbackData, education: [{ ...fallbackData.education[0], details: '**CV detail**' }] };
+  assert.ok(renderCvHtml(cvProfile).includes('<strong>CV detail</strong>'));
+  const portfolioProfile = {
+    ...fallbackData,
+    identity: { ...fallbackData.identity, bioParagraphs: ['**Portfolio bio**'] },
+    displayConfig: { ...fallbackData.displayConfig, portfolioStyle: { fontScale: 110, marginPx: 32, contentWidth: 1400, avatarSize: 150 } }
+  };
+  const portfolioHtml = renderPortfolioHtml(portfolioProfile);
+  assert.ok(portfolioHtml.includes('<strong>Portfolio bio</strong>'));
+  assert.ok(portfolioHtml.includes('--portfolio-font-scale: 1.1'));
+  assert.ok(portfolioHtml.includes('--portfolio-margin: 32px'));
+  assert.ok(portfolioHtml.includes('--portfolio-content-width: 1400px'));
+  assert.ok(portfolioHtml.includes('--portfolio-avatar-size: 150px'));
+  const letterData = { paragraphs: ['**SOP paragraph**'], fontScale: 120, marginMm: 20 };
+  assert.ok(renderLetterHtml(letterData).includes('<strong>SOP paragraph</strong>'));
+  const sopXml = readDocxDocumentXml(exportLetterDocx(letterData));
+  assert.ok(sopXml.includes('<w:b/>') && sopXml.includes('SOP paragraph'));
+  assert.ok(sopXml.includes('<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"'));
 });
 
 test('generateQrSvg creates a valid vector SVG QR code', () => {
@@ -305,6 +485,19 @@ test('generateQrSvg creates a valid vector SVG QR code', () => {
   assert.ok(svg.includes('<svg'));
   assert.ok(svg.includes('viewBox="0 0 80 80"'));
   assert.ok(svg.includes('fill="#0d9488"'));
+
+  const escapedSvg = generateQrSvg('"><script>alert(1)</script>', { size: 80 });
+  assert.ok(escapedSvg.includes('aria-label="QR Code to &quot;&gt;&lt;script&gt;alert(1)&lt;/script&gt;"'));
+});
+
+test('CV template demos keep the active portfolio profile across template categories', () => {
+  for (const templateId of ['cv-acad-flagship', 'cv-corp-ats-gold', 'cv-acad-europass']) {
+    const html = renderCvHtml(fallbackData, { templateId, isDemoMode: true, showQr: true });
+    assert.ok(html.includes('Md. Nafizur Rahman'), `${templateId} uses the portfolio owner profile`);
+    assert.ok(!html.includes('Alex Morgan') && !html.includes('Jordan Taylor') && !html.includes('Riley Chen'));
+    assert.ok(html.includes('https://mdnafizurrahman8024.github.io/'));
+    assert.ok(!html.includes('Example profile'));
+  }
 });
 
 test('runAtsXRay parses linear stream and scores candidate profile', () => {

@@ -1,4 +1,5 @@
 import { getCvTemplateById } from '../templates/cv-catalog.js';
+import { renderRichTextDocx } from '../utils/rich-text.js';
 
 const nodeZlib = (typeof process !== 'undefined' && process?.getBuiltinModule)
   ? process.getBuiltinModule('node:zlib')
@@ -221,24 +222,15 @@ function pEntry(title, rightText, subTitle = '', bullets = []) {
         </w:tabs>
         <w:spacing w:before="120" w:after="20"/>
       </w:pPr>
-      <w:r>
-        <w:rPr><w:b/><w:sz w:val="21"/></w:rPr>
-        <w:t>${xmlEscape(title)}</w:t>
-      </w:r>
+      ${renderRichTextDocx(title, { bold: true, size: 10.5 })}
       ${rightText ? `
       <w:r><w:tab/></w:r>
-      <w:r>
-        <w:rPr><w:i/><w:color w:val="64748B"/><w:sz w:val="18"/></w:rPr>
-        <w:t>${xmlEscape(rightText)}</w:t>
-      </w:r>` : ''}
+      ${renderRichTextDocx(rightText, { italic: true, color: '64748B', size: 9 })}` : ''}
     </w:p>
     ${subTitle ? `
     <w:p>
       <w:pPr><w:spacing w:before="0" w:after="40"/></w:pPr>
-      <w:r>
-        <w:rPr><w:i/><w:color w:val="334155"/><w:sz w:val="19"/></w:rPr>
-        <w:t>${xmlEscape(subTitle)}</w:t>
-      </w:r>
+      ${renderRichTextDocx(subTitle, { italic: true, color: '334155', size: 9.5 })}
     </w:p>` : ''}
     ${bullets.map((b) => `
     <w:p>
@@ -246,10 +238,7 @@ function pEntry(title, rightText, subTitle = '', bullets = []) {
         <w:ind w:left="360"/>
         <w:spacing w:before="20" w:after="20"/>
       </w:pPr>
-      <w:r>
-        <w:rPr><w:sz w:val="19"/></w:rPr>
-        <w:t>•  ${xmlEscape(b)}</w:t>
-      </w:r>
+      ${renderRichTextDocx(`•  ${b}`, { size: 9.5 })}
     </w:p>`).join('')}
   `;
 }
@@ -264,7 +253,10 @@ export function generateDocxBlob(profile = {}, options = {}) {
   const layout = template.layout || {};
   const headingColor = (layout.primaryColor || '#0d9488').replace(/^#/, '').toUpperCase();
   const headerAlignment = layout.headerAlignment === 'center' ? 'center' : 'left';
-  const pageMargin = layout.margins === 'compact' ? 850 : 1134;
+  const style = profile.displayConfig?.cvStyle || {};
+  const fontScale = Math.max(0.8, Math.min(1.2, (Number(style.fontScale) || 100) / 100));
+  const marginMm = Math.max(8, Math.min(25, Number(style.marginMm) || (layout.margins === 'compact' ? 15 : 20)));
+  const pageMargin = Math.round(marginMm * 56.7);
   const identity = profile.identity || {};
   const links = profile.links || {};
   const education = Array.isArray(profile.education) ? profile.education : [];
@@ -485,11 +477,13 @@ export function generateDocxBlob(profile = {}, options = {}) {
   const wordRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
 
+  const scaledDocumentXml = documentXml.replace(/(<w:sz w:val=")([0-9]+)("\/>)/g, (_, before, size, after) => `${before}${Math.max(12, Math.round(Number(size) * fontScale))}${after}`);
+
   return buildZip([
     { name: '[Content_Types].xml', data: contentTypesXml },
     { name: '_rels/.rels', data: relsXml },
     { name: 'word/_rels/document.xml.rels', data: wordRelsXml },
-    { name: 'word/document.xml', data: documentXml }
+    { name: 'word/document.xml', data: scaledDocumentXml }
   ]);
 }
 
@@ -497,6 +491,8 @@ export function generateResumeDocxBlob(profile = {}) {
   const identity = profile.identity || {};
   const links = profile.links || {};
   const workExperience = Array.isArray(profile.workExperience) ? profile.workExperience : [];
+  const research = Array.isArray(profile.research) ? profile.research : [];
+  const publications = Array.isArray(profile.publications) ? profile.publications : [];
   const projects = Array.isArray(profile.projects) ? profile.projects : [];
   const education = Array.isArray(profile.education) ? profile.education : [];
   const certifications = Array.isArray(profile.certifications) ? profile.certifications : [];
@@ -515,6 +511,10 @@ export function generateResumeDocxBlob(profile = {}) {
   const summary = identity.tagline
     || profile.summary
     || (Array.isArray(identity.bioParagraphs) ? identity.bioParagraphs.find(Boolean) : '');
+  const style = profile.displayConfig?.resumeStyle || profile.displayConfig?.cvStyle || {};
+  const fontScale = Math.max(0.8, Math.min(1.2, (Number(style.fontScale) || 100) / 100));
+  const marginMm = Math.max(8, Math.min(25, Number(style.marginMm) || 15));
+  const pageMargin = Math.round(marginMm * 56.7);
   const contactPieces = [
     identity.email,
     identity.phone,
@@ -557,7 +557,7 @@ export function generateResumeDocxBlob(profile = {}) {
       ${pHeading('Professional Summary')}
       <w:p>
         <w:pPr><w:spacing w:after="60"/></w:pPr>
-        <w:r><w:rPr><w:sz w:val="19"/></w:rPr><w:t>${xmlEscape(summary)}</w:t></w:r>
+        ${renderRichTextDocx(summary, { size: 9.5 })}
       </w:p>
     ` : ''}
     ${skills.length ? `
@@ -574,6 +574,24 @@ export function generateResumeDocxBlob(profile = {}) {
           entry.summary,
           ...(Array.isArray(entry.highlights) ? entry.highlights : [])
         ].filter(Boolean)
+      )).join('')}
+    ` : ''}
+    ${research.length ? `
+      ${pHeading('Research Experience')}
+      ${research.map((entry) => pEntry(
+        entry.title,
+        entry.period,
+        [entry.role, entry.institution].filter(Boolean).join(' | '),
+        [entry.summary, ...(Array.isArray(entry.highlights) ? entry.highlights : [])].filter(Boolean)
+      )).join('')}
+    ` : ''}
+    ${publications.length ? `
+      ${pHeading('Selected Publications')}
+      ${publications.slice(0, 5).map((entry) => pEntry(
+        entry.title,
+        String(entry.year || ''),
+        [entry.journal, entry.status].filter(Boolean).join(' | '),
+        [entry.authors, entry.doi ? `DOI: ${entry.doi}` : ''].filter(Boolean)
       )).join('')}
     ` : ''}
     ${projects.length ? `
@@ -618,7 +636,7 @@ export function generateResumeDocxBlob(profile = {}) {
     ` : ''}
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850"/>
+      <w:pgMar w:top="${pageMargin}" w:right="${pageMargin}" w:bottom="${pageMargin}" w:left="${pageMargin}"/>
     </w:sectPr>
   </w:body>
 </w:document>`;
@@ -636,10 +654,12 @@ export function generateResumeDocxBlob(profile = {}) {
   const wordRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
 
+  const scaledDocumentXml = documentXml.replace(/(<w:sz w:val=")([0-9]+)("\/>)/g, (_, before, size, after) => `${before}${Math.max(12, Math.round(Number(size) * fontScale))}${after}`);
+
   return buildZip([
     { name: '[Content_Types].xml', data: contentTypesXml },
     { name: '_rels/.rels', data: relsXml },
     { name: 'word/_rels/document.xml.rels', data: wordRelsXml },
-    { name: 'word/document.xml', data: documentXml }
+    { name: 'word/document.xml', data: scaledDocumentXml }
   ]);
 }

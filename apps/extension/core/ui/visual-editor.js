@@ -291,6 +291,15 @@ export class VisualEditorController {
           </div>
         </div>
 
+        <div class="rich-text-toolbar ve-rich-text-toolbar" role="toolbar" aria-label="Document text formatting" data-rich-toolbar>
+          <span>Selected text:</span>
+          <button type="button" data-rich-format="bold" title="Bold"><strong>B</strong></button>
+          <button type="button" data-rich-format="italic" title="Italic"><em>I</em></button>
+          <button type="button" data-rich-format="underline" title="Underline"><u>U</u></button>
+          <label title="Text color">Color <input type="color" value="#0d9488" data-rich-color></label>
+          <label title="Text size">Size <select data-rich-size><option value="10">10</option><option value="12" selected>12</option><option value="14">14</option><option value="16">16</option><option value="18">18</option><option value="24">24</option></select> pt</label>
+        </div>
+
         <div class="ve-tabs-nav" role="tablist">
           <button type="button" class="ve-tab-btn ${this.activeTab === 'identity' ? 'active' : ''}" data-ve-tab="identity">
             <i class="fa-solid fa-user"></i> <span>Identity</span>
@@ -1278,6 +1287,7 @@ export class VisualEditorController {
     const activeCvTpl = this.activeCvTemplateId || cfg.cvTemplateId || 'cv-acad-flagship';
     const fontFamily = themeTokens.fontFamily || cfg.fontFamily || 'Plus Jakarta Sans';
     const activeColorTheme = themeTokens.theme || cfg.theme || 'dark';
+    const portfolioStyle = cfg.portfolioStyle || {};
 
     const portTemplatesHtml = PORTFOLIO_CATALOG.map((t) => {
       const isSelected = t.id === activePortTpl;
@@ -1310,6 +1320,29 @@ export class VisualEditorController {
         <div class="pane-header">
           <h3>Portfolio &amp; CV Customization Drawer</h3>
           <p>Fine-tune colors, fonts, grid columns, animated gradient borders, and template archetypes.</p>
+        </div>
+
+        <div class="editor-subcard portfolio-layout-settings">
+          <h4>Portfolio Page Layout</h4>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-font-scale">Text size <output id="ve-portfolio-font-scale-value">${portfolioStyle.fontScale || 100}%</output></label>
+              <input id="ve-portfolio-font-scale" type="range" min="80" max="120" step="1" value="${portfolioStyle.fontScale || 100}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-margin">Page side margin <output id="ve-portfolio-margin-value">${portfolioStyle.marginPx || 20} px</output></label>
+              <input id="ve-portfolio-margin" type="range" min="8" max="48" step="1" value="${portfolioStyle.marginPx || 20}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-content-width">Content width <output id="ve-portfolio-content-width-value">${portfolioStyle.contentWidth || 1320} px</output></label>
+              <input id="ve-portfolio-content-width" type="range" min="900" max="1500" step="10" value="${portfolioStyle.contentWidth || 1320}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-avatar-size">Profile image size <output id="ve-portfolio-avatar-size-value">${portfolioStyle.avatarSize || 110} px</output></label>
+              <input id="ve-portfolio-avatar-size" type="range" min="70" max="180" step="2" value="${portfolioStyle.avatarSize || 110}">
+            </div>
+          </div>
+          <small>Settings save with your workspace and apply to portfolio preview and export.</small>
         </div>
 
         <div class="customizer-grid">
@@ -1550,6 +1583,52 @@ export class VisualEditorController {
 
   bindEvents() {
     if (!this.container) return;
+
+    if (typeof this.container.addEventListener === 'function') {
+      let richTarget = null;
+      let richSelection = { start: 0, end: 0 };
+      this.container.addEventListener('focusin', (event) => {
+      if (event.target instanceof HTMLTextAreaElement) {
+        richTarget = event.target;
+        richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }
+      });
+      this.container.addEventListener('select', (event) => {
+      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }, true);
+      this.container.addEventListener('keyup', (event) => {
+      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }, true);
+      this.container.addEventListener('mouseup', (event) => {
+      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }, true);
+      const applyRichMarkup = (open, close) => {
+      if (!richTarget?.isConnected || !this.container.contains(richTarget)) return;
+      const start = Math.min(richSelection.start, richTarget.value.length);
+      const end = Math.min(richSelection.end, richTarget.value.length);
+      const selected = richTarget.value.slice(start, end);
+      richTarget.setRangeText(`${open}${selected}${close}`, start, end, 'select');
+      const cursor = start + open.length + selected.length + (selected ? close.length : 0);
+      richTarget.setSelectionRange(cursor, cursor);
+      richSelection = { start: cursor, end: cursor };
+      richTarget.dispatchEvent(new Event('input', { bubbles: true }));
+      richTarget.focus();
+      };
+      this.container.querySelectorAll('[data-rich-format]').forEach((button) => {
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', () => {
+        const pairs = { bold: ['**', '**'], italic: ['*', '*'], underline: ['__', '__'] };
+        const pair = pairs[button.dataset.richFormat];
+        if (pair) applyRichMarkup(...pair);
+      });
+      });
+      this.container.querySelectorAll('[data-rich-color]').forEach((input) => {
+      input.addEventListener('change', () => applyRichMarkup(`[color=${input.value}]`, '[/color]'));
+      });
+      this.container.querySelectorAll('[data-rich-size]').forEach((select) => {
+      select.addEventListener('change', () => applyRichMarkup(`[size=${select.value}]`, '[/size]'));
+      });
+    }
 
     this.container.querySelector('#btn-ve-back')?.addEventListener('click', () => {
       this.onBack?.();
@@ -2255,6 +2334,27 @@ export class VisualEditorController {
         this.profile.displayConfig.themeTokens = this.profile.displayConfig.themeTokens || {};
         this.profile.displayConfig.themeTokens.fontFamily = e.target.value;
         this.notifyChange();
+      });
+
+      const portfolioLayoutControls = [
+        ['#ve-portfolio-font-scale', 'fontScale', '%'],
+        ['#ve-portfolio-margin', 'marginPx', ' px'],
+        ['#ve-portfolio-content-width', 'contentWidth', ' px'],
+        ['#ve-portfolio-avatar-size', 'avatarSize', ' px']
+      ];
+      portfolioLayoutControls.forEach(([selector, key, suffix]) => {
+        const input = this.container.querySelector(selector);
+        if (!input) return;
+        input.addEventListener('input', (event) => {
+          if (this._guardDemoEdit()) return;
+          const value = Number(event.target.value);
+          this.profile.displayConfig = this.profile.displayConfig || {};
+          this.profile.displayConfig.portfolioStyle = this.profile.displayConfig.portfolioStyle || {};
+          this.profile.displayConfig.portfolioStyle[key] = value;
+          const output = this.container.querySelector(`${selector}-value`);
+          if (output) output.value = `${value}${suffix}`;
+          this.notifyChange();
+        });
       });
 
       this.container.querySelector('#ve-effect-glow')?.addEventListener('change', (e) => {

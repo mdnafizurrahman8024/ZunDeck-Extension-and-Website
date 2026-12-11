@@ -7,19 +7,16 @@ import {
   getDemoLockOverlayHtml,
   getDemoLockScript
 } from '../security/index.js';
-import { generateQrSvg } from '../utils/qr-generator.js';
+import { generateQrSvg, QR_MAX_BYTES } from '../utils/qr-generator.js';
+import { renderRichTextHtml } from '../utils/rich-text.js';
 import { VECTOR_PRINT_CSS } from '../exporters/pdf-print-exporter.js';
-import { getCvTemplateSampleProfile } from '../data/cv-template-samples.js';
 
 export function renderCvHtml(profile, options = {}) {
   const templateId = options.templateId || profile?.displayConfig?.cvTemplateId || 'cv-acad-flagship';
   const template = getCvTemplateById(templateId);
   const layout = { ...template.layout, ...(options.layoutOverrides || {}) };
   const isDemoMode = isProfileDemoMode(profile, options);
-  const isTemplateSamplePreview = isDemoMode && !template.isRecommended;
-  const renderProfile = isTemplateSamplePreview
-    ? getCvTemplateSampleProfile(template.category)
-    : profile;
+  const renderProfile = profile;
 
   const identity = renderProfile.identity || {};
   const links = renderProfile.links || {};
@@ -42,12 +39,61 @@ export function renderCvHtml(profile, options = {}) {
   const references = Array.isArray(renderProfile.references) ? renderProfile.references : [];
   const customSections = Array.isArray(renderProfile.customSections) ? renderProfile.customSections : [];
 
+  const savedCvStyle = profile?.displayConfig?.cvStyle || {};
+  const clampStyleNumber = (value, fallback, min, max) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+  };
+  const cvFontScale = clampStyleNumber(savedCvStyle.fontScale, 100, 80, 120) / 100;
+  const cvMarginMm = clampStyleNumber(savedCvStyle.marginMm, 14, 8, 25);
+  const cvPhotoSize = clampStyleNumber(savedCvStyle.photoSize, 65, 44, 120);
+  const cvQrSize = clampStyleNumber(savedCvStyle.qrSize, 76, 64, 116);
+  const cvPhotoSide = savedCvStyle.photoSide === 'right' ? 'right' : 'left';
+  const cvQrSide = savedCvStyle.qrSide === 'left' ? 'left' : 'right';
+
   const showQr = options.showQr !== undefined ? options.showQr : (layout.hasQr !== false);
-  const qrTarget = options.qrTarget || links.personalWebsite || (isDemoMode ? 'https://mdnafizurrahman8024.github.io/' : '');
-  const qrSvg = (showQr && qrTarget) ? generateQrSvg(qrTarget, { size: 76, color: layout.primaryColor || '#0d9488' }) : '';
+  const savedQrSettings = isDemoMode ? null : profile?.displayConfig?.cvQr;
+  const configuredQrTarget = typeof savedQrSettings?.content === 'string'
+    ? savedQrSettings.content
+    : links.personalWebsite || '';
+  const qrTarget = typeof options.qrTarget === 'string'
+    ? options.qrTarget
+    : (isDemoMode
+      ? profile?.links?.personalWebsite || 'https://mdnafizurrahman8024.github.io/'
+      : configuredQrTarget);
+  const qrLabel = typeof options.qrLabel === 'string'
+    ? options.qrLabel
+    : (typeof savedQrSettings?.label === 'string' ? savedQrSettings.label : 'Portfolio');
+  const hasQrTarget = typeof qrTarget === 'string' && qrTarget.length > 0;
+  const qrByteLength = hasQrTarget ? new TextEncoder().encode(qrTarget).length : 0;
+  const qrPayloadTooLong = hasQrTarget && qrByteLength > QR_MAX_BYTES;
+  const qrSvg = (showQr && hasQrTarget && !qrPayloadTooLong)
+    ? generateQrSvg(qrTarget, { size: cvQrSize, color: layout.primaryColor || '#0d9488' })
+    : '';
+  const hasQrVisual = showQr && (Boolean(qrSvg) || qrPayloadTooLong);
+  const hasPhoto = Boolean(options.showPhoto && (identity.cvPhoto || identity.avatar));
+  const viewportMetaContent = options.previewViewport === 'mobile'
+    ? 'width=390, initial-scale=1.0'
+    : 'width=device-width, initial-scale=1.0';
+  const photoMarkup = hasPhoto ? `
+    <div class="cv-photo-corner">
+      <img class="cv-photo-image" src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
+    </div>
+  ` : '';
+  const qrMarkup = hasQrVisual ? `
+    <div class="cv-qr-corner">
+      ${qrSvg
+        ? `<div class="cv-qr-frame">${qrSvg}</div>${qrLabel ? `<div class="cv-qr-label">${escapeHtml(qrLabel)}</div>` : ''}`
+        : `<div class="cv-qr-error" role="alert">QR content is ${qrByteLength} bytes. Maximum is ${QR_MAX_BYTES}.</div>`}
+    </div>
+  ` : '';
+  const leftVisualMarkup = [cvPhotoSide === 'left' ? photoMarkup : '', cvQrSide === 'left' ? qrMarkup : ''].filter(Boolean).join('');
+  const rightVisualMarkup = [cvPhotoSide === 'right' ? photoMarkup : '', cvQrSide === 'right' ? qrMarkup : ''].filter(Boolean).join('');
+  const hasLeftVisuals = Boolean(leftVisualMarkup);
+  const hasRightVisuals = Boolean(rightVisualMarkup);
 
   // Filter sections if specified by a multi-CV profile
-  const includedSections = isTemplateSamplePreview ? template.sections : options.includedSections || template.sections || [
+  const includedSections = options.includedSections || template.sections || [
     'education', 'experience', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
   ];
   const isSecActive = (secKey) => includedSections.includes(secKey);
@@ -199,7 +245,7 @@ export function renderCvHtml(profile, options = {}) {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="${viewportMetaContent}">
   <title>${escapeHtml(identity.fullName || 'Curriculum Vitae')} — ${escapeHtml(template.name)}</title>
 
   <!-- Typography -->
@@ -235,7 +281,7 @@ export function renderCvHtml(profile, options = {}) {
       background-color: var(--bg-page);
       color: var(--text-main);
       font-family: var(--font-body);
-      font-size: 10.5pt;
+      font-size: calc(10.5pt * var(--cv-font-scale, 1));
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
       display: flex;
@@ -248,15 +294,19 @@ export function renderCvHtml(profile, options = {}) {
       width: var(--sheet-width);
       min-height: var(--sheet-min-height);
       background: var(--bg-sheet);
-      padding: 14mm 16mm 16mm 16mm;
+      padding: ${cvMarginMm}mm;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
       position: relative;
+      --cv-font-scale: ${cvFontScale};
+      --cv-photo-size: ${cvPhotoSize}px;
+      --cv-qr-size: ${cvQrSize}px;
     }
 
     /* Header Layout */
     .cv-header-wrap {
       display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "main";
       align-items: start;
       gap: 14px;
       margin-bottom: 14px;
@@ -264,27 +314,40 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-header-main {
+      grid-area: main;
       min-width: 0;
     }
 
-    .cv-header-centered {
-      grid-template-columns: minmax(0, 1fr);
+    .cv-header-wrap.cv-header-has-left-visuals {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "visual-left main";
     }
 
+    .cv-header-wrap.cv-header-has-right-visuals {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "main visual-right";
+    }
+
+    .cv-header-wrap.cv-header-has-left-visuals.cv-header-has-right-visuals {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "visual-left main visual-right";
+    }
+
+    .cv-header-visuals-left { grid-area: visual-left; }
+    .cv-header-visuals-right { grid-area: visual-right; }
     .cv-header-visuals {
       display: flex;
       align-items: flex-start;
-      gap: 10px;
+      gap: 8px;
     }
 
-    .cv-header-centered .cv-header-visuals {
-      grid-column: 1;
-      justify-self: center;
+    .cv-photo-corner {
+      align-self: start;
     }
 
     .cv-photo-image {
-      width: 65px;
-      height: 78px;
+      width: var(--cv-photo-size, 65px);
+      height: calc(var(--cv-photo-size, 65px) * 1.2);
       object-fit: cover;
       border-radius: 4px;
       border: 1px solid var(--divider);
@@ -292,6 +355,8 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-qr-corner {
+      width: calc(var(--cv-qr-size, 76px) + 22px);
+      max-width: 100%;
       text-align: center;
     }
 
@@ -304,20 +369,35 @@ export function renderCvHtml(profile, options = {}) {
 
     .cv-qr-frame svg {
       display: block;
+      width: var(--cv-qr-size, 76px);
+      height: var(--cv-qr-size, 76px);
     }
 
     .cv-qr-label {
-      font-size: 6.5pt;
+      max-width: calc(var(--cv-qr-size, 76px) + 22px);
+      font-size: calc(6.5pt * var(--cv-font-scale, 1));
       font-family: var(--font-mono);
       color: var(--text-muted);
       margin-top: 4px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      overflow-wrap: anywhere;
+    }
+
+    .cv-qr-error {
+      max-width: calc(var(--cv-qr-size, 76px) + 22px);
+      padding: 8px;
+      border: 1px solid #ef4444;
+      border-radius: 7px;
+      color: #b91c1c;
+      background: #fff7f7;
+      font-size: calc(7pt * var(--cv-font-scale, 1));
+      text-align: center;
     }
 
     .cv-name-title {
       font-family: var(--font-heading);
-      font-size: 19pt;
+      font-size: calc(19pt * var(--cv-font-scale, 1));
       font-weight: 800;
       color: #0f172a;
       letter-spacing: -0.3px;
@@ -326,14 +406,14 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-inst-line {
-      font-size: 10pt;
+      font-size: calc(10pt * var(--cv-font-scale, 1));
       color: var(--text-sub);
       font-weight: 500;
       margin-bottom: 4px;
     }
 
     .cv-contact-row {
-      font-size: 8.8pt;
+      font-size: calc(8.8pt * var(--cv-font-scale, 1));
       color: var(--text-muted);
       margin-bottom: 5px;
       overflow-wrap: anywhere;
@@ -347,7 +427,7 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-links-row {
-      font-size: 8.5pt;
+      font-size: calc(8.5pt * var(--cv-font-scale, 1));
       display: flex;
       flex-wrap: wrap;
       overflow-wrap: anywhere;
@@ -372,7 +452,7 @@ export function renderCvHtml(profile, options = {}) {
 
     .cv-section-title {
       font-family: var(--font-heading);
-      font-size: 11.5pt;
+      font-size: calc(11.5pt * var(--cv-font-scale, 1));
       font-weight: 700;
       color: var(--primary);
       text-transform: uppercase;
@@ -399,13 +479,13 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-entry-title {
-      font-size: 10.5pt;
+      font-size: calc(10.5pt * var(--cv-font-scale, 1));
       font-weight: 700;
       color: var(--text-main);
     }
 
     .cv-entry-date {
-      font-size: 9pt;
+      font-size: calc(9pt * var(--cv-font-scale, 1));
       font-weight: 600;
       color: var(--text-muted);
       white-space: nowrap;
@@ -413,7 +493,7 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-entry-sub {
-      font-size: 9.5pt;
+      font-size: calc(9.5pt * var(--cv-font-scale, 1));
       font-weight: 500;
       font-style: italic;
       color: var(--text-sub);
@@ -421,7 +501,7 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-entry-desc {
-      font-size: 9.2pt;
+      font-size: calc(9.2pt * var(--cv-font-scale, 1));
       color: var(--text-sub);
       line-height: 1.45;
     }
@@ -430,7 +510,7 @@ export function renderCvHtml(profile, options = {}) {
       list-style-type: disc;
       margin-left: 18px;
       margin-top: 2px;
-      font-size: 9.2pt;
+      font-size: calc(9.2pt * var(--cv-font-scale, 1));
       color: var(--text-sub);
     }
     .cv-entry-bullets li {
@@ -441,11 +521,11 @@ export function renderCvHtml(profile, options = {}) {
     /* Publications List */
     .cv-pub-item {
       margin-bottom: 7px;
-      font-size: 9.2pt;
+      font-size: calc(9.2pt * var(--cv-font-scale, 1));
       line-height: 1.4;
     }
     .cv-pub-badge {
-      font-size: 7.5pt;
+      font-size: calc(7.5pt * var(--cv-font-scale, 1));
       font-weight: 700;
       text-transform: uppercase;
       background: rgba(13, 148, 136, 0.12);
@@ -457,7 +537,7 @@ export function renderCvHtml(profile, options = {}) {
     }
     .cv-pub-doi {
       font-family: var(--font-mono);
-      font-size: 8pt;
+      font-size: calc(8pt * var(--cv-font-scale, 1));
       color: var(--text-muted);
     }
 
@@ -483,7 +563,7 @@ export function renderCvHtml(profile, options = {}) {
       width: 100%;
       table-layout: fixed;
       border-collapse: collapse;
-      font-size: 7pt;
+      font-size: calc(7pt * var(--cv-font-scale, 1));
       margin-top: 6px;
     }
     .cefr-grid-table th:first-child,
@@ -510,7 +590,7 @@ export function renderCvHtml(profile, options = {}) {
     .cefr-scale-note {
       margin-top: 5px;
       color: var(--text-muted);
-      font-size: 7pt;
+      font-size: calc(7pt * var(--cv-font-scale, 1));
       line-height: 1.35;
     }
     ` : ''}
@@ -523,7 +603,7 @@ export function renderCvHtml(profile, options = {}) {
       margin-top: 6px;
     }
     .cv-ref-card {
-      font-size: 9pt;
+      font-size: calc(9pt * var(--cv-font-scale, 1));
       line-height: 1.4;
     }
     .cv-ref-name {
@@ -552,14 +632,6 @@ export function renderCvHtml(profile, options = {}) {
       }
       .cv-entry-date {
         text-align: left;
-      }
-      .cv-header-wrap {
-        grid-template-columns: minmax(0, 1fr);
-      }
-      .cv-header-visuals {
-        grid-column: 1;
-        justify-self: center;
-        margin-top: 10px;
       }
       ${isEuropass ? `
       .europass-grid-layout {
@@ -612,7 +684,7 @@ export function renderCvHtml(profile, options = {}) {
       }
       .cefr-grid-table .cefr-skill-label {
         display: inline;
-        font-size: 6.5pt;
+        font-size: calc(6.5pt * var(--cv-font-scale, 1));
         font-weight: 600;
         line-height: 1.2;
       }
@@ -622,8 +694,36 @@ export function renderCvHtml(profile, options = {}) {
       }
     }
 
+    @media (max-width: 560px) {
+      .cv-header-wrap.cv-header-has-left-visuals.cv-header-has-right-visuals {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+          "main main"
+          "visual-left visual-right";
+      }
+      .cv-header-wrap.cv-header-has-left-visuals:not(.cv-header-has-right-visuals) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+          "main"
+          "visual-left";
+      }
+      .cv-header-wrap.cv-header-has-right-visuals:not(.cv-header-has-left-visuals) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+          "main"
+          "visual-right";
+      }
+      .cv-header-visuals-left,
+      .cv-header-visuals-right {
+        justify-self: center;
+        margin-top: 4px;
+      }
+      .cv-header-visuals { justify-content: center; }
+    }
+
     /* Vector Print Integration */
     ${VECTOR_PRINT_CSS}
+    @page { margin: ${cvMarginMm}mm; }
     ${isDemoMode ? getDemoLockHeadCss() : ''}
   </style>
 </head>
@@ -632,14 +732,10 @@ export function renderCvHtml(profile, options = {}) {
 
   <main class="cv-sheet-container ${layoutClass}${isAcademicLayout && !isEuropass ? ' cv-academic-layout' : ''}" id="cv-root">
 
-    ${isTemplateSamplePreview ? `
-      <div class="cv-example-banner" style="margin-bottom: 12px; padding: 6px 10px; border: 1px solid var(--divider); color: var(--text-muted); font-size: 8pt; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;">
-        Example profile — replace with your details when editing
-      </div>
-    ` : ''}
-
     <!-- Top Header -->
-    <header class="cv-header-wrap${layout.headerAlignment === 'center' ? ' cv-header-centered' : ''}">
+    <header class="cv-header-wrap${layout.headerAlignment === 'center' ? ' cv-header-centered' : ''}${hasPhoto ? ' cv-header-has-photo' : ''}${hasQrVisual ? ' cv-header-has-qr' : ''}${hasLeftVisuals ? ' cv-header-has-left-visuals' : ''}${hasRightVisuals ? ' cv-header-has-right-visuals' : ''}">
+      ${hasLeftVisuals ? `<div class="cv-header-visuals cv-header-visuals-left">${leftVisualMarkup}</div>` : ''}
+
       <div class="cv-header-main">
         <h1 class="cv-name-title">${escapeHtml(identity.fullName || identity.shortName || 'Your Full Name')}</h1>
         <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || identity.tagline || '')}</div>
@@ -658,22 +754,7 @@ export function renderCvHtml(profile, options = {}) {
         ` : ''}
       </div>
 
-      ${(showQr && qrSvg) || (options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
-        <div class="cv-header-visuals">
-          ${(options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
-            <div class="cv-photo-corner">
-              <img class="cv-photo-image" src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
-            </div>
-          ` : ''}
-
-          ${showQr && qrSvg ? `
-            <div class="cv-qr-corner">
-              <div class="cv-qr-frame">${qrSvg}</div>
-              <div class="cv-qr-label">Portfolio</div>
-            </div>
-          ` : ''}
-        </div>
-      ` : ''}
+      ${hasRightVisuals ? `<div class="cv-header-visuals cv-header-visuals-right">${rightVisualMarkup}</div>` : ''}
     </header>
 
     ${!isEuropass && isSecActive('skills') && skillNames.length ? `
@@ -750,8 +831,8 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-title">${escapeHtml(edu.degree)}</span>
               <span class="cv-entry-date">${escapeHtml(edu.period || '')}</span>
             </div>
-            <div class="cv-entry-sub">${escapeHtml(edu.institution)}</div>
-            ${edu.details ? `<div class="cv-entry-desc">${escapeHtml(edu.details)}</div>` : ''}
+            <div class="cv-entry-sub">${renderRichTextHtml(edu.institution)}</div>
+            ${edu.details ? `<div class="cv-entry-desc">${renderRichTextHtml(edu.details)}</div>` : ''}
             ${edu.highlights && edu.highlights.length ? `
               <ul class="cv-entry-bullets">
                 ${edu.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
@@ -772,7 +853,7 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-date">${escapeHtml(entry.period || '')}</span>
             </div>
             ${entry.employer || entry.location ? `<div class="cv-entry-sub">${escapeHtml([entry.employer, entry.location].filter(Boolean).join(', '))}</div>` : ''}
-            ${entry.summary ? `<div class="cv-entry-desc">${escapeHtml(entry.summary)}</div>` : ''}
+            ${entry.summary ? `<div class="cv-entry-desc">${renderRichTextHtml(entry.summary)}</div>` : ''}
           </div>
         `).join('')}
       </section>
@@ -789,9 +870,9 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-date">${escapeHtml(res.period || '')}</span>
             </div>
             ${res.institution ? `<div class="cv-entry-sub">${escapeHtml(res.institution)}</div>` : ''}
-            ${res.summary ? `<div class="cv-entry-desc">${escapeHtml(res.summary)}</div>` : ''}
+            ${res.summary ? `<div class="cv-entry-desc">${renderRichTextHtml(res.summary)}</div>` : ''}
             ${res.tags && res.tags.length ? `
-              <div style="font-size: 8pt; color: var(--text-muted); margin-top: 2px;">
+              <div style="font-size: calc(8pt * var(--cv-font-scale, 1)); color: var(--text-muted); margin-top: 2px;">
                 Keywords: ${res.tags.map((t) => escapeHtml(t)).join(', ')}
               </div>
             ` : ''}
@@ -807,7 +888,7 @@ export function renderCvHtml(profile, options = {}) {
         ${publications.map((pub) => `
           <div class="cv-pub-item">
             <span class="cv-pub-badge">${escapeHtml(pub.status || 'Published')}</span>
-            <strong>${escapeHtml(pub.title)}</strong> (${escapeHtml(pub.year || '')}).
+            <strong>${renderRichTextHtml(pub.title)}</strong> (${escapeHtml(pub.year || '')}).
             ${pub.authors ? `<span>${escapeHtml(pub.authors)}.</span> ` : ''}
             ${pub.journal ? `<em>${escapeHtml(pub.journal)}.</em> ` : ''}
             ${pub.doi ? `<span class="cv-pub-doi">DOI: <a href="https://doi.org/${escapeHtml(pub.doi)}" target="_blank">${escapeHtml(pub.doi)}</a></span>` : ''}
@@ -827,9 +908,9 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-date">${escapeHtml(p.category || 'Platform')}</span>
             </div>
             ${p.badge ? `<div class="cv-entry-sub">${escapeHtml(p.badge)}</div>` : ''}
-            ${p.description ? `<div class="cv-entry-desc">${escapeHtml(p.description)}</div>` : ''}
+            ${p.description ? `<div class="cv-entry-desc">${renderRichTextHtml(p.description)}</div>` : ''}
             ${p.linkDemo || p.linkCode ? `
-              <div style="font-size: 8.5pt; margin-top: 2px;">
+              <div style="font-size: calc(8.5pt * var(--cv-font-scale, 1)); margin-top: 2px;">
                 ${p.linkDemo ? `<a href="${sanitizeUrl(p.linkDemo)}" target="_blank" style="color: var(--primary); margin-right: 8px;">Live Platform</a>` : ''}
                 ${p.linkCode ? `<a href="${sanitizeUrl(p.linkCode)}" target="_blank" style="color: var(--text-muted);">Repository</a>` : ''}
               </div>
@@ -847,7 +928,7 @@ export function renderCvHtml(profile, options = {}) {
           ${certifications.map((c) => `
             <li>
               <strong>${escapeHtml(c.title)}</strong> &bull; ${escapeHtml(c.issuer || '')} (${escapeHtml(c.date || '')})
-              ${c.credentialUrl && c.credentialUrl !== '#' ? ` &mdash; <a href="${sanitizeUrl(c.credentialUrl)}" target="_blank" style="font-size: 8pt; color: var(--primary);">Verify</a>` : ''}
+              ${c.credentialUrl && c.credentialUrl !== '#' ? ` &mdash; <a href="${sanitizeUrl(c.credentialUrl)}" target="_blank" style="font-size: calc(8pt * var(--cv-font-scale, 1)); color: var(--primary);">Verify</a>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -862,7 +943,7 @@ export function renderCvHtml(profile, options = {}) {
           ${awards.map((a) => `
             <li>
               <strong>${escapeHtml(a.title)}</strong> &bull; ${escapeHtml(a.issuer || '')} (${escapeHtml(a.year || '')})
-              ${a.description ? `<div style="font-size: 8.8pt; color: var(--text-muted);">${escapeHtml(a.description)}</div>` : ''}
+              ${a.description ? `<div style="font-size: calc(8.8pt * var(--cv-font-scale, 1)); color: var(--text-muted);">${renderRichTextHtml(a.description)}</div>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -877,13 +958,13 @@ export function renderCvHtml(profile, options = {}) {
           ${leadership.map((l) => `
             <li>
               <strong>${escapeHtml(l.role)}</strong> &bull; ${escapeHtml(l.organization || '')} (${escapeHtml(l.period || '')})
-              ${l.description ? `<span style="color: var(--text-muted);"> &mdash; ${escapeHtml(l.description)}</span>` : ''}
+              ${l.description ? `<span style="color: var(--text-muted);"> &mdash; ${renderRichTextHtml(l.description)}</span>` : ''}
             </li>
           `).join('')}
           ${volunteering.map((v) => `
             <li>
               <strong>${escapeHtml(v.role)}</strong> &bull; ${escapeHtml(v.organization || '')} (${escapeHtml(v.period || '')})
-              ${v.description ? `<span style="color: var(--text-muted);"> &mdash; ${escapeHtml(v.description)}</span>` : ''}
+              ${v.description ? `<span style="color: var(--text-muted);"> &mdash; ${renderRichTextHtml(v.description)}</span>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -920,7 +1001,7 @@ export function renderCvHtml(profile, options = {}) {
           <ul class="cv-entry-bullets">
             ${sec.items.map((item) => `<li>${escapeHtml(typeof item === 'string' ? item : (item.title || item.description || ''))}</li>`).join('')}
           </ul>
-        ` : (sec.content ? `<div class="cv-entry-desc">${escapeHtml(sec.content)}</div>` : '')}
+        ` : (sec.content ? `<div class="cv-entry-desc">${renderRichTextHtml(sec.content)}</div>` : '')}
       </section>
     `).join('') : ''}
 
