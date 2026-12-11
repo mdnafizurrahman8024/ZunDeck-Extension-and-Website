@@ -113,6 +113,9 @@ export class LivePreviewController {
       this.wrapper.style.maxWidth = '100%';
       this.wrapper.style.width = viewportKey === 'laptop' ? '100%' : `min(${width}, 100%)`;
     }
+    if (this.mode === 'cv') {
+      this.scheduleUpdate();
+    }
   }
 
   generateHtml() {
@@ -126,6 +129,7 @@ export class LivePreviewController {
         theme: this.theme,
         showQr: this.showQr,
         showPhoto: this.showPhoto,
+        previewViewport: this.viewport,
         includedSections: this.includedSections || undefined,
         isDemoMode: resolvedDemo
       });

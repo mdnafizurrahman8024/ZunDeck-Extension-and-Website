@@ -2,7 +2,7 @@ import { PORTFOLIO_CATALOG, getTemplateById } from '../templates/portfolio-catal
 import { CV_CATALOG, getCvTemplateById } from '../templates/cv-catalog.js';
 import { escapeHtml } from '../security/index.js';
 import { createAutoSaveController } from '../storage/auto-save-engine.js';
-import { savePrivateVault, saveWorkspace } from '../storage/vault-storage.js';
+import { updatePrivateVault, updateWorkspace } from '../storage/vault-storage.js';
 import { BADGE_PRESETS, renderBadgePill } from './badge-picker.js';
 import { renderLinksEditorHtml } from './links-manager.js';
 import {
@@ -26,6 +26,7 @@ const DEFAULT_SECTION_ORDER = [
 
 const CV_TOGGLE_SECTIONS = [
   { key: 'education', label: 'Education' },
+  { key: 'experience', label: 'Work Experience' },
   { key: 'research', label: 'Research' },
   { key: 'publications', label: 'Publications' },
   { key: 'projects', label: 'Projects' },
@@ -85,8 +86,8 @@ export class VisualEditorController {
     this.autoSave = createAutoSaveController({
       delay: 800,
       onSave: async (profileToSave) => {
-        saveWorkspace({ activeProfile: profileToSave });
-        savePrivateVault({
+        await updateWorkspace({ activeProfile: profileToSave });
+        await updatePrivateVault({
           profile: profileToSave,
           isCustom: Boolean(profileToSave?.meta?.isCustomWorkspace && profileToSave?.meta?.isDemoMode !== true)
         });
@@ -290,6 +291,15 @@ export class VisualEditorController {
           </div>
         </div>
 
+        <div class="rich-text-toolbar ve-rich-text-toolbar" role="toolbar" aria-label="Document text formatting" data-rich-toolbar>
+          <span>Selected text:</span>
+          <button type="button" data-rich-format="bold" title="Bold"><strong>B</strong></button>
+          <button type="button" data-rich-format="italic" title="Italic"><em>I</em></button>
+          <button type="button" data-rich-format="underline" title="Underline"><u>U</u></button>
+          <label title="Text color">Color <input type="color" value="#0d9488" data-rich-color></label>
+          <label title="Text size">Size <select data-rich-size><option value="10">10</option><option value="12" selected>12</option><option value="14">14</option><option value="16">16</option><option value="18">18</option><option value="24">24</option></select> pt</label>
+        </div>
+
         <div class="ve-tabs-nav" role="tablist">
           <button type="button" class="ve-tab-btn ${this.activeTab === 'identity' ? 'active' : ''}" data-ve-tab="identity">
             <i class="fa-solid fa-user"></i> <span>Identity</span>
@@ -302,6 +312,9 @@ export class VisualEditorController {
           </button>
           <button type="button" class="ve-tab-btn ${this.activeTab === 'education' ? 'active' : ''}" data-ve-tab="education">
             <i class="fa-solid fa-graduation-cap"></i> <span>Education</span>
+          </button>
+          <button type="button" class="ve-tab-btn ${this.activeTab === 'experience' ? 'active' : ''}" data-ve-tab="experience">
+            <i class="fa-solid fa-briefcase"></i> <span>Work Experience</span>
           </button>
           <button type="button" class="ve-tab-btn ${this.activeTab === 'languages' ? 'active' : ''}" data-ve-tab="languages">
             <i class="fa-solid fa-language"></i> <span>Languages</span>
@@ -368,6 +381,8 @@ export class VisualEditorController {
         return this.renderProjectsPane();
       case 'education':
         return this.renderEducationPane();
+      case 'experience':
+        return this.renderExperiencePane();
       case 'languages':
         return this.renderLanguagesPane();
       case 'certifications':
@@ -917,6 +932,51 @@ export class VisualEditorController {
     `;
   }
 
+  renderExperiencePane() {
+    const list = Array.isArray(this.profile.workExperience) ? this.profile.workExperience : [];
+    const listHtml = list.map((item, idx) => `
+      <div class="ve-item-card" data-drag-item="workExperience" data-index="${idx}" draggable="true">
+        <div class="ve-item-header">
+          <div class="drag-handle" data-drag-handle="true"><i class="fa-solid fa-grip-vertical"></i></div>
+          <div class="item-title-wrap">
+            <span class="item-title">${escapeHtml(item.position || 'Untitled Position')}</span>
+            <div class="item-meta">
+              <span class="meta-inst">${escapeHtml([item.employer, item.location].filter(Boolean).join(', '))}</span>
+              <span class="meta-year">${escapeHtml(item.period || '')}</span>
+            </div>
+          </div>
+          <div class="item-actions">
+            <button type="button" class="btn-icon-subtle" data-action="move-up" title="Move Up"><i class="fa-solid fa-arrow-up"></i></button>
+            <button type="button" class="btn-icon-subtle" data-action="move-down" title="Move Down"><i class="fa-solid fa-arrow-down"></i></button>
+            <button type="button" class="btn-icon-danger" data-action="delete-experience" data-index="${idx}" title="Delete"><i class="fa-solid fa-trash-can"></i></button>
+          </div>
+        </div>
+        <div class="form-grid-2" style="margin-top:8px;">
+          <input type="text" class="form-input" data-edit-collection="workExperience" data-index="${idx}" data-field="position" value="${escapeHtml(item.position || '')}" placeholder="Position / Job title">
+          <input type="text" class="form-input" data-edit-collection="workExperience" data-index="${idx}" data-field="employer" value="${escapeHtml(item.employer || '')}" placeholder="Employer">
+          <input type="text" class="form-input" data-edit-collection="workExperience" data-index="${idx}" data-field="location" value="${escapeHtml(item.location || '')}" placeholder="City, Country">
+          <input type="text" class="form-input" data-edit-collection="workExperience" data-index="${idx}" data-field="period" value="${escapeHtml(item.period || '')}" placeholder="Period (e.g. 2022 – Present)">
+          <textarea class="form-textarea" style="grid-column:1 / -1;" rows="3" data-edit-collection="workExperience" data-index="${idx}" data-field="summary" placeholder="Responsibilities and achievements">${escapeHtml(item.summary || '')}</textarea>
+        </div>
+      </div>
+    `).join('\n');
+
+    return `
+      <div class="ve-section-pane">
+        <div class="pane-header-with-actions">
+          <div>
+            <h3>Work Experience</h3>
+            <p>Add positions, employers, dates, and measurable responsibilities or achievements.</p>
+          </div>
+          <button type="button" class="btn-sm btn-primary" id="btn-add-experience"><i class="fa-solid fa-plus"></i> Add Position</button>
+        </div>
+        <div class="ve-items-list" id="experience-list-container">
+          ${listHtml || '<p class="empty-hint">No work experience added yet. Click "+ Add Position" above.</p>'}
+        </div>
+      </div>
+    `;
+  }
+
   renderLanguagesPane() {
     const languages = Array.isArray(this.profile.languages) ? this.profile.languages : [];
     const proficiencyFields = [
@@ -1227,6 +1287,7 @@ export class VisualEditorController {
     const activeCvTpl = this.activeCvTemplateId || cfg.cvTemplateId || 'cv-acad-flagship';
     const fontFamily = themeTokens.fontFamily || cfg.fontFamily || 'Plus Jakarta Sans';
     const activeColorTheme = themeTokens.theme || cfg.theme || 'dark';
+    const portfolioStyle = cfg.portfolioStyle || {};
 
     const portTemplatesHtml = PORTFOLIO_CATALOG.map((t) => {
       const isSelected = t.id === activePortTpl;
@@ -1259,6 +1320,29 @@ export class VisualEditorController {
         <div class="pane-header">
           <h3>Portfolio &amp; CV Customization Drawer</h3>
           <p>Fine-tune colors, fonts, grid columns, animated gradient borders, and template archetypes.</p>
+        </div>
+
+        <div class="editor-subcard portfolio-layout-settings">
+          <h4>Portfolio Page Layout</h4>
+          <div class="form-grid-3">
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-font-scale">Text size <output id="ve-portfolio-font-scale-value">${portfolioStyle.fontScale || 100}%</output></label>
+              <input id="ve-portfolio-font-scale" type="range" min="80" max="120" step="1" value="${portfolioStyle.fontScale || 100}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-margin">Page side margin <output id="ve-portfolio-margin-value">${portfolioStyle.marginPx || 20} px</output></label>
+              <input id="ve-portfolio-margin" type="range" min="8" max="48" step="1" value="${portfolioStyle.marginPx || 20}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-content-width">Content width <output id="ve-portfolio-content-width-value">${portfolioStyle.contentWidth || 1320} px</output></label>
+              <input id="ve-portfolio-content-width" type="range" min="900" max="1500" step="10" value="${portfolioStyle.contentWidth || 1320}">
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="ve-portfolio-avatar-size">Profile image size <output id="ve-portfolio-avatar-size-value">${portfolioStyle.avatarSize || 110} px</output></label>
+              <input id="ve-portfolio-avatar-size" type="range" min="70" max="180" step="2" value="${portfolioStyle.avatarSize || 110}">
+            </div>
+          </div>
+          <small>Settings save with your workspace and apply to portfolio preview and export.</small>
         </div>
 
         <div class="customizer-grid">
@@ -1441,7 +1525,7 @@ export class VisualEditorController {
         list[idx][field] = e.currentTarget.value;
         // Keep header preview label in sync without re-rendering DOM and losing focus
         const card = e.currentTarget.closest('.ve-item-card');
-        if (card && (field === 'title' || field === 'degree' || field === 'name')) {
+        if (card && (field === 'title' || field === 'degree' || field === 'name' || field === 'position')) {
           const titleEl = card.querySelector('.item-title');
           if (titleEl) titleEl.textContent = e.currentTarget.value || 'Untitled';
         }
@@ -1499,6 +1583,52 @@ export class VisualEditorController {
 
   bindEvents() {
     if (!this.container) return;
+
+    if (typeof this.container.addEventListener === 'function') {
+      let richTarget = null;
+      let richSelection = { start: 0, end: 0 };
+      this.container.addEventListener('focusin', (event) => {
+      if (event.target instanceof HTMLTextAreaElement) {
+        richTarget = event.target;
+        richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }
+      });
+      this.container.addEventListener('select', (event) => {
+      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }, true);
+      this.container.addEventListener('keyup', (event) => {
+      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }, true);
+      this.container.addEventListener('mouseup', (event) => {
+      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
+      }, true);
+      const applyRichMarkup = (open, close) => {
+      if (!richTarget?.isConnected || !this.container.contains(richTarget)) return;
+      const start = Math.min(richSelection.start, richTarget.value.length);
+      const end = Math.min(richSelection.end, richTarget.value.length);
+      const selected = richTarget.value.slice(start, end);
+      richTarget.setRangeText(`${open}${selected}${close}`, start, end, 'select');
+      const cursor = start + open.length + selected.length + (selected ? close.length : 0);
+      richTarget.setSelectionRange(cursor, cursor);
+      richSelection = { start: cursor, end: cursor };
+      richTarget.dispatchEvent(new Event('input', { bubbles: true }));
+      richTarget.focus();
+      };
+      this.container.querySelectorAll('[data-rich-format]').forEach((button) => {
+      button.addEventListener('mousedown', (event) => event.preventDefault());
+      button.addEventListener('click', () => {
+        const pairs = { bold: ['**', '**'], italic: ['*', '*'], underline: ['__', '__'] };
+        const pair = pairs[button.dataset.richFormat];
+        if (pair) applyRichMarkup(...pair);
+      });
+      });
+      this.container.querySelectorAll('[data-rich-color]').forEach((input) => {
+      input.addEventListener('change', () => applyRichMarkup(`[color=${input.value}]`, '[/color]'));
+      });
+      this.container.querySelectorAll('[data-rich-size]').forEach((select) => {
+      select.addEventListener('change', () => applyRichMarkup(`[size=${select.value}]`, '[/size]'));
+      });
+    }
 
     this.container.querySelector('#btn-ve-back')?.addEventListener('click', () => {
       this.onBack?.();
@@ -1996,6 +2126,35 @@ export class VisualEditorController {
       });
     }
 
+    if (this.activeTab === 'experience') {
+      this._bindCollectionEditors('workExperience', '#experience-list-container');
+      this.container.querySelector('#btn-add-experience')?.addEventListener('click', () => {
+        if (this._guardDemoEdit()) return;
+        this.profile.workExperience = this.profile.workExperience || [];
+        this.profile.workExperience.unshift({
+          id: `exp-${Date.now()}`,
+          position: 'New Position',
+          employer: '',
+          location: '',
+          period: `${new Date().getFullYear()} – Present`,
+          summary: ''
+        });
+        this.notifyChange();
+        this.render();
+      });
+      this.container.querySelectorAll('[data-action="delete-experience"]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          if (this._guardDemoEdit()) return;
+          const idx = parseInt(e.currentTarget.getAttribute('data-index'), 10);
+          if (idx >= 0 && this.profile.workExperience) {
+            this.profile.workExperience.splice(idx, 1);
+            this.notifyChange();
+            this.render();
+          }
+        });
+      });
+    }
+
     if (this.activeTab === 'projects') {
       this._bindCollectionEditors('projects', '#projects-list-container');
       this.container.querySelector('#btn-add-project')?.addEventListener('click', () => {
@@ -2175,6 +2334,27 @@ export class VisualEditorController {
         this.profile.displayConfig.themeTokens = this.profile.displayConfig.themeTokens || {};
         this.profile.displayConfig.themeTokens.fontFamily = e.target.value;
         this.notifyChange();
+      });
+
+      const portfolioLayoutControls = [
+        ['#ve-portfolio-font-scale', 'fontScale', '%'],
+        ['#ve-portfolio-margin', 'marginPx', ' px'],
+        ['#ve-portfolio-content-width', 'contentWidth', ' px'],
+        ['#ve-portfolio-avatar-size', 'avatarSize', ' px']
+      ];
+      portfolioLayoutControls.forEach(([selector, key, suffix]) => {
+        const input = this.container.querySelector(selector);
+        if (!input) return;
+        input.addEventListener('input', (event) => {
+          if (this._guardDemoEdit()) return;
+          const value = Number(event.target.value);
+          this.profile.displayConfig = this.profile.displayConfig || {};
+          this.profile.displayConfig.portfolioStyle = this.profile.displayConfig.portfolioStyle || {};
+          this.profile.displayConfig.portfolioStyle[key] = value;
+          const output = this.container.querySelector(`${selector}-value`);
+          if (output) output.value = `${value}${suffix}`;
+          this.notifyChange();
+        });
       });
 
       this.container.querySelector('#ve-effect-glow')?.addEventListener('change', (e) => {

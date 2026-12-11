@@ -8,7 +8,7 @@ export function getCvProfiles(profile) {
       name: 'Flagship Academic CV (Default)',
       targetRole: 'Academic Scholar & DVM Researcher',
       templateId: 'cv-acad-flagship',
-      includedSections: ['education', 'research', 'publications', 'projects', 'certifications', 'leadership', 'references'],
+      includedSections: ['education', 'experience', 'research', 'publications', 'projects', 'certifications', 'leadership', 'references'],
       itemOverrides: {}
     },
     {
@@ -16,7 +16,7 @@ export function getCvProfiles(profile) {
       name: 'Erasmus Mundus / Europass Academic CV',
       targetRole: 'Graduate Research Candidate',
       templateId: 'cv-acad-europass',
-      includedSections: ['education', 'research', 'publications', 'skills', 'certifications', 'languages', 'references'],
+      includedSections: ['education', 'experience', 'research', 'publications', 'skills', 'certifications', 'languages', 'references'],
       itemOverrides: {}
     },
     {
@@ -24,7 +24,7 @@ export function getCvProfiles(profile) {
       name: '1-Page ATS Software & HealthTech Resume',
       targetRole: 'Computational Biologist / Full-Stack Engineer',
       templateId: 'cv-corp-ats-gold',
-      includedSections: ['skills', 'projects', 'research', 'education'],
+      includedSections: ['skills', 'projects', 'research', 'education', 'experience'],
       itemOverrides: {}
     }
   ];
@@ -38,7 +38,7 @@ export function createCvProfile(profile, newProfileData) {
     name: newProfileData.name || 'Custom Targeted CV',
     targetRole: newProfileData.targetRole || 'Professional Role',
     templateId: newProfileData.templateId || 'cv-acad-flagship',
-    includedSections: newProfileData.includedSections || ['education', 'research', 'projects', 'skills'],
+    includedSections: newProfileData.includedSections || ['education', 'experience', 'research', 'projects', 'skills'],
     itemOverrides: newProfileData.itemOverrides || {}
   };
 

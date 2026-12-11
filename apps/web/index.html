@@ -144,6 +144,62 @@
         <button type="button" class="btn-tool active" id="btn-toggle-qr" title="Toggle Smart QR Code">
           <i class="fa-solid fa-qrcode"></i>
         </button>
+        <details class="cv-qr-editor" id="cv-qr-editor">
+          <summary class="btn-tool" aria-label="Edit QR content and caption" title="Edit QR content and caption">
+            <i class="fa-solid fa-pen-to-square"></i>
+          </summary>
+          <div class="cv-qr-editor-panel" role="group" aria-labelledby="cv-qr-editor-title">
+            <h3 class="cv-qr-editor-title" id="cv-qr-editor-title">Customize CV QR code</h3>
+            <fieldset id="cv-qr-editor-fields">
+              <div class="form-group">
+                <label class="form-label" for="cv-qr-content">QR content (URL or text)</label>
+                <textarea class="form-textarea" id="cv-qr-content" rows="3" aria-describedby="cv-qr-content-help cv-qr-byte-count"></textarea>
+                <div class="cv-qr-byte-count" id="cv-qr-byte-count" aria-live="polite"></div>
+                <small class="cv-qr-editor-help" id="cv-qr-content-help">Paste a link or text. QR content is limited to 106 UTF-8 bytes.</small>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="cv-qr-label">Caption under QR</label>
+                <input class="form-input" id="cv-qr-label" type="text" maxlength="32" autocomplete="off">
+              </div>
+              <details class="cv-layout-options">
+                <summary>CV page and image layout</summary>
+                <div class="cv-layout-control">
+                  <label class="form-label" for="cv-style-font-scale">Text size <output id="cv-style-font-scale-value">100%</output></label>
+                  <input id="cv-style-font-scale" type="range" min="80" max="120" step="1" value="100">
+                </div>
+                <div class="cv-layout-control">
+                  <label class="form-label" for="cv-style-margin">Page margin <output id="cv-style-margin-value">14 mm</output></label>
+                  <input id="cv-style-margin" type="range" min="8" max="25" step="1" value="14">
+                </div>
+                <div class="cv-layout-control">
+                  <label class="form-label" for="cv-style-photo-size">Photo size <output id="cv-style-photo-size-value">65 px</output></label>
+                  <input id="cv-style-photo-size" type="range" min="44" max="120" step="1" value="65">
+                </div>
+                <div class="cv-layout-control">
+                  <label class="form-label" for="cv-style-qr-size">QR size <output id="cv-style-qr-size-value">76 px</output></label>
+                  <input id="cv-style-qr-size" type="range" min="64" max="116" step="1" value="76">
+                </div>
+                <div class="cv-layout-control cv-layout-position-control">
+                  <label class="form-label" for="cv-style-photo-side">Photo position</label>
+                  <select class="form-select" id="cv-style-photo-side">
+                    <option value="left">Left</option>
+                    <option value="right">Right</option>
+                  </select>
+                </div>
+                <div class="cv-layout-control cv-layout-position-control">
+                  <label class="form-label" for="cv-style-qr-side">QR position</label>
+                  <select class="form-select" id="cv-style-qr-side">
+                    <option value="right">Right</option>
+                    <option value="left">Left</option>
+                  </select>
+                </div>
+              </details>
+              <button type="button" class="btn-primary cv-qr-save" id="btn-save-qr-settings">Save to workspace</button>
+            </fieldset>
+            <p class="cv-qr-workspace-hint" id="cv-qr-workspace-hint"></p>
+            <output class="cv-qr-save-status" id="cv-qr-save-status" aria-live="polite"></output>
+          </div>
+        </details>
         <button type="button" class="btn-tool" id="btn-toggle-photo" title="Toggle Optional Profile Photo on CV">
           <i class="fa-solid fa-image-portrait"></i>
         </button>
@@ -501,6 +557,15 @@
 
             <!-- Main Body Content Textarea -->
             <div class="sheet-body-container">
+              <div class="rich-text-toolbar" role="toolbar" aria-label="SOP text formatting" data-rich-toolbar>
+                <button type="button" data-rich-format="bold" title="Bold"><strong>B</strong></button>
+                <button type="button" data-rich-format="italic" title="Italic"><em>I</em></button>
+                <button type="button" data-rich-format="underline" title="Underline"><u>U</u></button>
+                <label title="Text color">Color <input type="color" value="#0d9488" data-rich-color></label>
+                <label title="Text size">Size <select data-rich-size><option value="10">10</option><option value="12" selected>12</option><option value="14">14</option><option value="16">16</option><option value="18">18</option><option value="24">24</option></select> pt</label>
+                <label title="Overall document text size">Page text <input id="letter-style-scale" type="range" min="80" max="130" step="1" value="100"><output id="letter-style-scale-value">100%</output></label>
+                <label title="Printed page margins">Margin <input id="letter-style-margin" type="range" min="10" max="25" step="1" value="16"><output id="letter-style-margin-value">16 mm</output></label>
+              </div>
               <textarea id="letter-input-body" class="sheet-body-textarea" placeholder="Your document content appears here. You can edit directly or use Smart Assemble Draft..."></textarea>
             </div>
 

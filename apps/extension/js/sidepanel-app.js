@@ -3,7 +3,7 @@ import { CV_CATALOG } from '../core/templates/cv-catalog.js';
 import { getMotherShowcaseFallback } from '../core/data/mother-showcase.js';
 import {
   loadWorkspace,
-  saveWorkspace,
+  updateWorkspace,
   loadPrivateVault,
   savePrivateVault,
   exportPortableBackup,
@@ -580,7 +580,7 @@ function initEventListeners() {
     triggerDownload(html, 'portfolio.html', 'text/html;charset=utf-8');
   });
 
-  dom.btnSpAssembleSop.addEventListener('click', () => {
+  dom.btnSpAssembleSop?.addEventListener('click', () => {
     const mode = dom.spSopMode.value;
     const targetDetails = {
       institution: dom.spTargetInst.value.trim(),
@@ -597,7 +597,7 @@ function initEventListeners() {
     });
   });
 
-  dom.btnGenerateVibePrompt.addEventListener('click', () => {
+  dom.btnGenerateVibePrompt?.addEventListener('click', () => {
     const activeVibe = document.querySelector('[data-vibe].active')?.getAttribute('data-vibe') || 'academic';
     dom.spVibeOutput.value = `ZunDeck Vibe Prompt [${activeVibe.toUpperCase()}]:
 Synthesize a high-contrast, unslop aesthetic for ${activeProfile.identity?.fullName || 'scholar'}.
@@ -650,6 +650,26 @@ Style constraints: Quiet chrome, zero purple blobs, mathematical typography rhyt
   dom.btnSaveVaultKeys.addEventListener('click', saveVaultKeys);
   dom.btnExportBackup.addEventListener('click', exportBackupHandler);
   dom.inputImportBackup.addEventListener('change', importBackupHandler);
+}
+
+function initAutoSave() {
+  autoSaveController = createAutoSaveController({
+    delay: 800,
+    onSave: async () => {
+      const profile = workspaceStore.getState().profile;
+      await updateWorkspace({ activeProfile: profile });
+    },
+    onStatusChange: ({ status }) => {
+      const labels = {
+        dirty: 'Unsaved changes...',
+        saving: 'Saving...',
+        saved: 'Saved locally',
+        error: 'Auto-save failed',
+        offline: 'Offline Ready'
+      };
+      if (dom.autoSaveLabel) dom.autoSaveLabel.textContent = labels[status] || 'Saved locally';
+    }
+  });
 }
 
 async function init() {

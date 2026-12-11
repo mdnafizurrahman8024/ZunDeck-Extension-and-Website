@@ -131,16 +131,24 @@ test('3. Reactive WorkspaceStateStore Binds All 31 Portfolio + 30 CV Templates &
 test('4. Visual Editor Binds All Collection Add/Edit/Delete, Custom Sections, & Demo Export UI Locks', () => {
   const veCode = fs.readFileSync(path.resolve('core/ui/visual-editor.js'), 'utf-8');
   const mainJs = fs.readFileSync(path.resolve('apps/web/js/main.js'), 'utf-8');
+  const extensionApp = fs.readFileSync(path.resolve('apps/extension/js/sidepanel-app.js'), 'utf-8');
   const indexHtml = fs.readFileSync(path.resolve('apps/web/index.html'), 'utf-8');
   const deployJs = fs.readFileSync(path.resolve('core/ui/deploy-panel.js'), 'utf-8');
 
   // Verify every collection button is bound in VisualEditorController
-  for (const id of ['btn-add-research', 'btn-add-project', 'btn-add-education', 'btn-add-certification', 'btn-add-manual-pub', 'btn-add-custom-section']) {
+  for (const id of ['btn-add-research', 'btn-add-project', 'btn-add-education', 'btn-add-experience', 'btn-add-certification', 'btn-add-manual-pub', 'btn-add-custom-section']) {
     assert.ok(veCode.includes(id), `VisualEditor binds #${id}`);
   }
   assert.ok(veCode.includes('setupDragAndDrop'), 'VisualEditor binds drag-and-drop reordering');
   assert.ok(veCode.includes('data-pick-cv'), 'VisualEditor Customizer includes 30 CV template picker');
   assert.ok(veCode.includes('ve-cv-section-toggle'), 'VisualEditor includes CV section toggles');
+  assert.ok(extensionApp.includes('function initAutoSave()'), 'Extension initializes local workspace autosave');
+  assert.ok(extensionApp.includes('autoSaveController = createAutoSaveController('), 'Extension creates the autosave controller');
+  const autoSaveBlock = extensionApp.slice(extensionApp.indexOf('function initAutoSave()'), extensionApp.indexOf('\nasync function init()'));
+  assert.ok(autoSaveBlock.includes('updateWorkspace({ activeProfile: profile })'), 'Extension autosave merges profile edits into the existing workspace');
+  assert.ok(!autoSaveBlock.includes('savePrivateVault('), 'Profile autosave does not overwrite private keys or notes');
+  assert.ok(extensionApp.includes('dom.btnSpAssembleSop?.addEventListener'), 'Extension safely skips the standalone SOP control when it is not mounted');
+  assert.ok(extensionApp.includes('dom.btnGenerateVibePrompt?.addEventListener'), 'Extension safely skips the standalone Vibe control when it is not mounted');
 
   // Verify Demo Lock enforcement across UI
   assert.ok(indexHtml.includes('id="demo-lock-banner"'), 'index.html renders demo lock banner');

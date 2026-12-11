@@ -9,6 +9,7 @@ import {
   getDemoLockScript
 } from '../security/index.js';
 import { generateSeoTags } from './seo-generator.js';
+import { renderRichTextHtml } from '../utils/rich-text.js';
 
 function renderVerifiedLink(url, label, iconClass) {
   if (!url) return '';
@@ -69,6 +70,15 @@ export function renderPortfolioHtml(profile, options = {}) {
   const documents = Array.isArray(profile.documents) ? profile.documents : [];
   const customSections = Array.isArray(profile.customSections) ? profile.customSections : [];
   const displayConfig = profile.displayConfig || {};
+  const portfolioStyle = displayConfig.portfolioStyle || {};
+  const clampPortfolioNumber = (value, fallback, minimum, maximum) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.max(minimum, Math.min(maximum, number)) : fallback;
+  };
+  const portfolioFontScale = clampPortfolioNumber(portfolioStyle.fontScale, 100, 80, 120) / 100;
+  const portfolioMarginPx = clampPortfolioNumber(portfolioStyle.marginPx, 20, 8, 48);
+  const portfolioContentWidth = clampPortfolioNumber(portfolioStyle.contentWidth, 1320, 900, 1500);
+  const portfolioAvatarSize = clampPortfolioNumber(portfolioStyle.avatarSize, 110, 70, 180);
   const visibility = displayConfig.sectionVisibility || {};
   const rawLimit = displayConfig.seeAllLimit;
   const seeAllLimit = typeof rawLimit === 'number'
@@ -125,7 +135,7 @@ export function renderPortfolioHtml(profile, options = {}) {
         </div>
         <div class="timeline-inst">${escapeHtml(edu.institution)}</div>
         ${edu.badge ? `<span class="pill-badge pill-info">${escapeHtml(edu.badge)}</span>` : ''}
-        ${edu.details ? `<p class="timeline-details">${escapeHtml(edu.details)}</p>` : ''}
+        ${edu.details ? `<p class="timeline-details">${renderRichTextHtml(edu.details)}</p>` : ''}
         ${edu.highlights && edu.highlights.length ? `
           <ul class="timeline-highlights">
             ${edu.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
@@ -144,7 +154,7 @@ export function renderPortfolioHtml(profile, options = {}) {
         <span class="update-date">${escapeHtml(u.date)}</span>
       </div>
       <h4 class="update-feed-title">${escapeHtml(u.title)}</h4>
-      <p class="update-feed-text">${escapeHtml(u.text)}</p>
+      <p class="update-feed-text">${renderRichTextHtml(u.text)}</p>
       ${u.link && u.link !== '#' ? `<a href="${sanitizeUrl(u.link)}" target="_blank" rel="noopener noreferrer" class="link-arrow">View Milestone <i class="fa-solid fa-arrow-up-right-from-square"></i></a>` : ''}
     </li>
   `).join('\n');
@@ -169,7 +179,7 @@ export function renderPortfolioHtml(profile, options = {}) {
           <div class="item-meta-sub">${escapeHtml(res.institution || '')} &bull; <strong>${escapeHtml(res.role || '')}</strong> &bull; ${escapeHtml(res.period || '')}</div>
         </div>
       </div>
-      <p class="item-summary-text">${escapeHtml(res.summary)}</p>
+      <p class="item-summary-text">${renderRichTextHtml(res.summary)}</p>
       ${res.tags && res.tags.length ? `
         <div class="tag-row">
           ${res.tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}
@@ -226,7 +236,7 @@ export function renderPortfolioHtml(profile, options = {}) {
           ${proj.badge ? `<span class="pill-badge pill-success">${escapeHtml(proj.badge)}</span>` : ''}
         </div>
       </div>
-      <p class="item-summary-text">${escapeHtml(proj.description)}</p>
+      <p class="item-summary-text">${renderRichTextHtml(proj.description)}</p>
       ${proj.tags && proj.tags.length ? `
         <div class="tag-row">
           ${proj.tags.map((t) => `<span class="tag-pill">${escapeHtml(t)}</span>`).join('')}
@@ -277,8 +287,8 @@ export function renderPortfolioHtml(profile, options = {}) {
         <span class="pill-badge ${pub.status === 'accepted' ? 'pill-success' : 'pill-info'}">${escapeHtml(pub.status || 'Published')}</span>
         <span class="pub-year">${escapeHtml(pub.year || '')}</span>
       </div>
-      <h3 class="pub-title">${escapeHtml(pub.title)}</h3>
-      <div class="pub-authors">${escapeHtml(pub.authors || '')}</div>
+      <h3 class="pub-title">${renderRichTextHtml(pub.title)}</h3>
+      <div class="pub-authors">${renderRichTextHtml(pub.authors || '')}</div>
       <div class="pub-journal">${escapeHtml(pub.journal || '')}</div>
       ${pub.doi ? `<div class="pub-doi"><i class="fa-solid fa-fingerprint"></i> DOI: <code>${escapeHtml(pub.doi)}</code></div>` : ''}
       ${pub.link ? `
@@ -339,7 +349,7 @@ export function renderPortfolioHtml(profile, options = {}) {
         <span class="timeline-period-badge">${escapeHtml(l.period || '')}</span>
       </div>
       <div class="lead-org">${escapeHtml(l.organization || '')}</div>
-      ${l.description ? `<p class="lead-desc">${escapeHtml(l.description)}</p>` : ''}
+      ${l.description ? `<p class="lead-desc">${renderRichTextHtml(l.description)}</p>` : ''}
     </div>
   `).join('\n');
 
@@ -350,7 +360,7 @@ export function renderPortfolioHtml(profile, options = {}) {
         <span class="timeline-period-badge">${escapeHtml(v.period || '')}</span>
       </div>
       <div class="lead-org">${escapeHtml(v.organization || '')}</div>
-      ${v.description ? `<p class="lead-desc">${escapeHtml(v.description)}</p>` : ''}
+      ${v.description ? `<p class="lead-desc">${renderRichTextHtml(v.description)}</p>` : ''}
     </div>
   `).join('\n');
 
@@ -475,6 +485,10 @@ export function renderPortfolioHtml(profile, options = {}) {
       --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.05);
       --shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.08);
       --sidebar-width: ${layout.sidebarWidth || '310px'};
+      --portfolio-font-scale: ${portfolioFontScale};
+      --portfolio-margin: ${portfolioMarginPx}px;
+      --portfolio-content-width: ${portfolioContentWidth}px;
+      --portfolio-avatar-size: ${portfolioAvatarSize}px;
     }
 
     /* Shifting Gradient Perimeter & Radiant Glow Keyframes */
@@ -922,7 +936,7 @@ export function renderPortfolioHtml(profile, options = {}) {
 
     html {
       scroll-behavior: smooth;
-      font-size: 16px;
+      font-size: calc(16px * var(--portfolio-font-scale, 1));
     }
 
     body {
@@ -1341,9 +1355,9 @@ export function renderPortfolioHtml(profile, options = {}) {
 
     /* Layout Wrapper */
     .layout-container {
-      max-width: 1320px;
+      max-width: var(--portfolio-content-width, 1320px);
       margin: 24px auto 60px;
-      padding: 0 20px;
+      padding: 0 var(--portfolio-margin, 20px);
     }
 
     ${isSplitLayout ? `
@@ -1374,8 +1388,8 @@ export function renderPortfolioHtml(profile, options = {}) {
 
     .sidebar-avatar-wrap {
       position: relative;
-      width: 110px;
-      height: 110px;
+      width: var(--portfolio-avatar-size, 110px);
+      height: var(--portfolio-avatar-size, 110px);
       margin: 0 auto 16px;
     }
 
@@ -2663,7 +2677,7 @@ export function renderPortfolioHtml(profile, options = {}) {
                 </div>
                 <div class="bio-paragraphs">
                   ${(identity.bioParagraphs || []).length
-                    ? (identity.bioParagraphs || []).map((p) => `<p>${escapeHtml(p)}</p>`).join('')
+                    ? (identity.bioParagraphs || []).map((p) => `<p>${renderRichTextHtml(p)}</p>`).join('')
                     : `<p style="color:var(--text-muted);">Add your biography, academic focus, and career milestones in the Visual Editor or Vibe Agent.</p>`}
                 </div>
                 ${hobbies.length ? `<div class="hobbies-strip">${hobbiesHtml}</div>` : ''}
@@ -2803,14 +2817,14 @@ export function renderPortfolioHtml(profile, options = {}) {
             return `
               <section class="feed-card" id="${escapeHtml(secId)}">
                 ${renderSectionHeader(sec.title || 'Custom Section', sec.subtitle || '', sec.icon || 'fa-solid fa-layer-group')}
-                ${sec.content ? `<p class="item-summary-text">${escapeHtml(sec.content)}</p>` : ''}
+                ${sec.content ? `<p class="item-summary-text">${renderRichTextHtml(sec.content)}</p>` : ''}
                 ${items.length ? `
                   <div class="timeline-list">
                     ${items.map((it) => `
                       <article class="feed-item-card">
                         <h3 class="item-headline">${escapeHtml(typeof it === 'string' ? it : (it.title || 'Item'))}</h3>
                         ${typeof it === 'object' && it?.meta ? `<div class="item-meta-sub">${escapeHtml(it.meta)}</div>` : ''}
-                        ${typeof it === 'object' && it?.description ? `<p class="item-summary-text">${escapeHtml(it.description)}</p>` : ''}
+                        ${typeof it === 'object' && it?.description ? `<p class="item-summary-text">${renderRichTextHtml(it.description)}</p>` : ''}
                       </article>
                     `).join('')}
                   </div>` : ''}

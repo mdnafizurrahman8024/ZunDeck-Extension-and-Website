@@ -7,7 +7,8 @@ import {
   getDemoLockOverlayHtml,
   getDemoLockScript
 } from '../security/index.js';
-import { generateQrSvg } from '../utils/qr-generator.js';
+import { generateQrSvg, QR_MAX_BYTES } from '../utils/qr-generator.js';
+import { renderRichTextHtml } from '../utils/rich-text.js';
 import { VECTOR_PRINT_CSS } from '../exporters/pdf-print-exporter.js';
 
 export function renderCvHtml(profile, options = {}) {
@@ -15,29 +16,85 @@ export function renderCvHtml(profile, options = {}) {
   const template = getCvTemplateById(templateId);
   const layout = { ...template.layout, ...(options.layoutOverrides || {}) };
   const isDemoMode = isProfileDemoMode(profile, options);
+  const renderProfile = profile;
 
-  const identity = profile.identity || {};
-  const links = profile.links || {};
-  const education = Array.isArray(profile.education) ? profile.education : [];
-  const languages = Array.isArray(profile.languages) ? profile.languages : [];
-  const research = Array.isArray(profile.research) ? profile.research : [];
-  const publications = Array.isArray(profile.publications) ? profile.publications : [];
-  const projects = Array.isArray(profile.projects) ? profile.projects : [];
-  const skills = profile.skills || {};
-  const certifications = Array.isArray(profile.certifications) ? profile.certifications : [];
-  const leadership = Array.isArray(profile.leadership) ? profile.leadership : [];
-  const volunteering = Array.isArray(profile.volunteering) ? profile.volunteering : [];
-  const awards = Array.isArray(profile.awards) ? profile.awards : [];
-  const references = Array.isArray(profile.references) ? profile.references : [];
-  const customSections = Array.isArray(profile.customSections) ? profile.customSections : [];
+  const identity = renderProfile.identity || {};
+  const links = renderProfile.links || {};
+  const education = Array.isArray(renderProfile.education) ? renderProfile.education : [];
+  const workExperience = Array.isArray(renderProfile.workExperience) ? renderProfile.workExperience : [];
+  const languages = Array.isArray(renderProfile.languages) ? renderProfile.languages : [];
+  const research = Array.isArray(renderProfile.research) ? renderProfile.research : [];
+  const publications = Array.isArray(renderProfile.publications) ? renderProfile.publications : [];
+  const projects = Array.isArray(renderProfile.projects) ? renderProfile.projects : [];
+  const skills = renderProfile.skills || {};
+  const skillNames = Object.values(skills)
+    .flatMap((category) => Array.isArray(category?.skills)
+      ? category.skills.map((skill) => (typeof skill === 'string' ? skill : skill?.name))
+      : [])
+    .filter(Boolean);
+  const certifications = Array.isArray(renderProfile.certifications) ? renderProfile.certifications : [];
+  const leadership = Array.isArray(renderProfile.leadership) ? renderProfile.leadership : [];
+  const volunteering = Array.isArray(renderProfile.volunteering) ? renderProfile.volunteering : [];
+  const awards = Array.isArray(renderProfile.awards) ? renderProfile.awards : [];
+  const references = Array.isArray(renderProfile.references) ? renderProfile.references : [];
+  const customSections = Array.isArray(renderProfile.customSections) ? renderProfile.customSections : [];
+
+  const savedCvStyle = profile?.displayConfig?.cvStyle || {};
+  const clampStyleNumber = (value, fallback, min, max) => {
+    const number = Number(value);
+    return Number.isFinite(number) ? Math.min(max, Math.max(min, number)) : fallback;
+  };
+  const cvFontScale = clampStyleNumber(savedCvStyle.fontScale, 100, 80, 120) / 100;
+  const cvMarginMm = clampStyleNumber(savedCvStyle.marginMm, 14, 8, 25);
+  const cvPhotoSize = clampStyleNumber(savedCvStyle.photoSize, 65, 44, 120);
+  const cvQrSize = clampStyleNumber(savedCvStyle.qrSize, 76, 64, 116);
+  const cvPhotoSide = savedCvStyle.photoSide === 'right' ? 'right' : 'left';
+  const cvQrSide = savedCvStyle.qrSide === 'left' ? 'left' : 'right';
 
   const showQr = options.showQr !== undefined ? options.showQr : (layout.hasQr !== false);
-  const qrTarget = options.qrTarget || links.personalWebsite || (isDemoMode ? 'https://mdnafizurrahman8024.github.io/' : '');
-  const qrSvg = (showQr && qrTarget) ? generateQrSvg(qrTarget, { size: 76, color: layout.primaryColor || '#0d9488' }) : '';
+  const savedQrSettings = isDemoMode ? null : profile?.displayConfig?.cvQr;
+  const configuredQrTarget = typeof savedQrSettings?.content === 'string'
+    ? savedQrSettings.content
+    : links.personalWebsite || '';
+  const qrTarget = typeof options.qrTarget === 'string'
+    ? options.qrTarget
+    : (isDemoMode
+      ? profile?.links?.personalWebsite || 'https://mdnafizurrahman8024.github.io/'
+      : configuredQrTarget);
+  const qrLabel = typeof options.qrLabel === 'string'
+    ? options.qrLabel
+    : (typeof savedQrSettings?.label === 'string' ? savedQrSettings.label : 'Portfolio');
+  const hasQrTarget = typeof qrTarget === 'string' && qrTarget.length > 0;
+  const qrByteLength = hasQrTarget ? new TextEncoder().encode(qrTarget).length : 0;
+  const qrPayloadTooLong = hasQrTarget && qrByteLength > QR_MAX_BYTES;
+  const qrSvg = (showQr && hasQrTarget && !qrPayloadTooLong)
+    ? generateQrSvg(qrTarget, { size: cvQrSize, color: layout.primaryColor || '#0d9488' })
+    : '';
+  const hasQrVisual = showQr && (Boolean(qrSvg) || qrPayloadTooLong);
+  const hasPhoto = Boolean(options.showPhoto && (identity.cvPhoto || identity.avatar));
+  const viewportMetaContent = options.previewViewport === 'mobile'
+    ? 'width=390, initial-scale=1.0'
+    : 'width=device-width, initial-scale=1.0';
+  const photoMarkup = hasPhoto ? `
+    <div class="cv-photo-corner">
+      <img class="cv-photo-image" src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
+    </div>
+  ` : '';
+  const qrMarkup = hasQrVisual ? `
+    <div class="cv-qr-corner">
+      ${qrSvg
+        ? `<div class="cv-qr-frame">${qrSvg}</div>${qrLabel ? `<div class="cv-qr-label">${escapeHtml(qrLabel)}</div>` : ''}`
+        : `<div class="cv-qr-error" role="alert">QR content is ${qrByteLength} bytes. Maximum is ${QR_MAX_BYTES}.</div>`}
+    </div>
+  ` : '';
+  const leftVisualMarkup = [cvPhotoSide === 'left' ? photoMarkup : '', cvQrSide === 'left' ? qrMarkup : ''].filter(Boolean).join('');
+  const rightVisualMarkup = [cvPhotoSide === 'right' ? photoMarkup : '', cvQrSide === 'right' ? qrMarkup : ''].filter(Boolean).join('');
+  const hasLeftVisuals = Boolean(leftVisualMarkup);
+  const hasRightVisuals = Boolean(rightVisualMarkup);
 
   // Filter sections if specified by a multi-CV profile
   const includedSections = options.includedSections || template.sections || [
-    'education', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
+    'education', 'experience', 'research', 'publications', 'projects', 'training', 'awards', 'leadership', 'references'
   ];
   const isSecActive = (secKey) => includedSections.includes(secKey);
   const languageLevel = (language, fields) => {
@@ -59,13 +116,136 @@ export function renderCvHtml(profile, options = {}) {
   ].filter(Boolean);
 
   const isEuropass = template.id === 'cv-acad-europass' || layout.type === 'europass-split';
-  const isClassicAcademic = layout.type === 'classic-academic-single' || template.id === 'cv-acad-flagship';
+  const isAcademicLayout = template.category === 'academic';
+  const layoutClass = `cv-layout-${String(layout.type || 'classic-academic-single').replace(/[^a-z0-9-]/gi, '')}`;
+  const sectionOrderCss = isAcademicLayout && !isEuropass
+    ? template.sections
+      .map((section, index) => `.${layoutClass} > [data-section="${section}"] { order: ${index + 2}; }`)
+      .join('\n')
+    : '';
+  const academicLayoutCss = isAcademicLayout ? `
+    .cv-academic-layout {
+      display: flex;
+      flex-direction: column;
+    }
+    .cv-academic-layout > [data-section] {
+      width: 100%;
+    }
+    .cv-academic-layout > .cv-header-wrap {
+      order: 0;
+    }
+    .cv-academic-layout > .cv-example-banner {
+      order: 1;
+    }
+    .cv-academic-layout > [data-section="customSections"] {
+      order: 100;
+    }
+    .cv-layout-classic-academic-single .cv-section-title {
+      border-bottom-width: 1.5px;
+    }
+    .cv-layout-europass-split .cv-header-wrap {
+      border-bottom: 2px solid var(--divider);
+      padding-bottom: 10px;
+    }
+    .cv-layout-academic-student .cv-header-wrap {
+      border-bottom: 2px solid var(--divider);
+      padding-bottom: 9px;
+    }
+    .cv-layout-academic-student .cv-section-title {
+      border: 0;
+      border-left: 3px solid var(--primary);
+      padding: 2px 0 2px 8px;
+      text-transform: none;
+      letter-spacing: 0;
+    }
+    .cv-layout-academic-graduate .cv-header-wrap {
+      padding: 10px 12px;
+      border-left: 5px solid var(--primary);
+      background: #f8fafc;
+    }
+    .cv-layout-academic-graduate .cv-section-title {
+      padding: 5px 8px;
+      background: #ecfdf5;
+      border-bottom: 0;
+    }
+    .cv-layout-academic-doctoral .cv-section-title {
+      gap: 8px;
+    }
+    .cv-layout-academic-doctoral .cv-section-title::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      flex: 0 0 8px;
+      background: var(--primary);
+    }
+    .cv-layout-academic-research .cv-entry-item {
+      position: relative;
+      margin-left: 4px;
+      padding-left: 12px;
+      border-left: 1px solid var(--divider);
+    }
+    .cv-layout-academic-research .cv-entry-item::before {
+      content: '';
+      position: absolute;
+      top: 4px;
+      left: -4px;
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--primary);
+    }
+    .cv-layout-academic-research .cv-pub-item {
+      padding-left: 10px;
+      border-left: 2px solid var(--divider);
+    }
+    .cv-layout-academic-tenure {
+      font-family: Georgia, serif;
+    }
+    .cv-layout-academic-tenure .cv-section-title {
+      font-family: Georgia, serif;
+      text-transform: none;
+      letter-spacing: 0.3px;
+      border-bottom: 3px double var(--divider);
+    }
+    .cv-layout-academic-clinical .cv-header-wrap {
+      padding: 9px 12px;
+      border-left: 4px solid var(--primary);
+      background: #f0f9ff;
+    }
+    .cv-layout-academic-clinical > [data-section="skills"] ul {
+      columns: 2;
+      column-gap: 28px;
+    }
+    .cv-layout-academic-clinical .cv-section-title {
+      color: #0c4a6e;
+      border-bottom-width: 2px;
+    }
+    .cv-layout-biosketch-nih .cv-section-title {
+      padding: 4px 8px;
+      border-left: 4px solid var(--primary);
+      border-bottom: 0;
+      background: #f1f5f9;
+    }
+    .cv-layout-latex-minimal .cv-section-title {
+      color: #111827;
+      border-bottom: 1px solid #111827;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+    .cv-layout-latex-minimal .cv-pub-badge {
+      border-radius: 0;
+      background: transparent;
+      color: #111827;
+      border: 1px solid #111827;
+    }
+    ${sectionOrderCss}
+  ` : '';
 
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="${viewportMetaContent}">
   <title>${escapeHtml(identity.fullName || 'Curriculum Vitae')} — ${escapeHtml(template.name)}</title>
 
   <!-- Typography -->
@@ -101,7 +281,7 @@ export function renderCvHtml(profile, options = {}) {
       background-color: var(--bg-page);
       color: var(--text-main);
       font-family: var(--font-body);
-      font-size: 10.5pt;
+      font-size: calc(10.5pt * var(--cv-font-scale, 1));
       line-height: 1.45;
       -webkit-font-smoothing: antialiased;
       display: flex;
@@ -114,36 +294,110 @@ export function renderCvHtml(profile, options = {}) {
       width: var(--sheet-width);
       min-height: var(--sheet-min-height);
       background: var(--bg-sheet);
-      padding: 14mm 16mm 16mm 16mm;
+      padding: ${cvMarginMm}mm;
       box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
       position: relative;
+      --cv-font-scale: ${cvFontScale};
+      --cv-photo-size: ${cvPhotoSize}px;
+      --cv-qr-size: ${cvQrSize}px;
     }
 
     /* Header Layout */
     .cv-header-wrap {
-      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "main";
+      align-items: start;
+      gap: 14px;
       margin-bottom: 14px;
       ${layout.headerAlignment === 'center' ? 'text-align: center;' : 'text-align: left;'}
     }
 
+    .cv-header-main {
+      grid-area: main;
+      min-width: 0;
+    }
+
+    .cv-header-wrap.cv-header-has-left-visuals {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas: "visual-left main";
+    }
+
+    .cv-header-wrap.cv-header-has-right-visuals {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: "main visual-right";
+    }
+
+    .cv-header-wrap.cv-header-has-left-visuals.cv-header-has-right-visuals {
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      grid-template-areas: "visual-left main visual-right";
+    }
+
+    .cv-header-visuals-left { grid-area: visual-left; }
+    .cv-header-visuals-right { grid-area: visual-right; }
+    .cv-header-visuals {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+    }
+
+    .cv-photo-corner {
+      align-self: start;
+    }
+
+    .cv-photo-image {
+      width: var(--cv-photo-size, 65px);
+      height: calc(var(--cv-photo-size, 65px) * 1.2);
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid var(--divider);
+      display: block;
+    }
+
     .cv-qr-corner {
-      position: absolute;
-      top: 0;
-      right: 0;
+      width: calc(var(--cv-qr-size, 76px) + 22px);
+      max-width: 100%;
       text-align: center;
     }
+
+    .cv-qr-frame {
+      padding: 10px;
+      background: #fff;
+      border: 1px solid var(--divider);
+      border-radius: 7px;
+    }
+
+    .cv-qr-frame svg {
+      display: block;
+      width: var(--cv-qr-size, 76px);
+      height: var(--cv-qr-size, 76px);
+    }
+
     .cv-qr-label {
-      font-size: 6.5pt;
+      max-width: calc(var(--cv-qr-size, 76px) + 22px);
+      font-size: calc(6.5pt * var(--cv-font-scale, 1));
       font-family: var(--font-mono);
       color: var(--text-muted);
-      margin-top: 2px;
+      margin-top: 4px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
+      overflow-wrap: anywhere;
+    }
+
+    .cv-qr-error {
+      max-width: calc(var(--cv-qr-size, 76px) + 22px);
+      padding: 8px;
+      border: 1px solid #ef4444;
+      border-radius: 7px;
+      color: #b91c1c;
+      background: #fff7f7;
+      font-size: calc(7pt * var(--cv-font-scale, 1));
+      text-align: center;
     }
 
     .cv-name-title {
       font-family: var(--font-heading);
-      font-size: 19pt;
+      font-size: calc(19pt * var(--cv-font-scale, 1));
       font-weight: 800;
       color: #0f172a;
       letter-spacing: -0.3px;
@@ -152,16 +406,17 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-inst-line {
-      font-size: 10pt;
+      font-size: calc(10pt * var(--cv-font-scale, 1));
       color: var(--text-sub);
       font-weight: 500;
       margin-bottom: 4px;
     }
 
     .cv-contact-row {
-      font-size: 8.8pt;
+      font-size: calc(8.8pt * var(--cv-font-scale, 1));
       color: var(--text-muted);
       margin-bottom: 5px;
+      overflow-wrap: anywhere;
     }
     .cv-contact-row a {
       color: var(--text-sub);
@@ -172,9 +427,10 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-links-row {
-      font-size: 8.5pt;
+      font-size: calc(8.5pt * var(--cv-font-scale, 1));
       display: flex;
       flex-wrap: wrap;
+      overflow-wrap: anywhere;
       ${layout.headerAlignment === 'center' ? 'justify-content: center;' : 'justify-content: flex-start;'}
       gap: 10px;
     }
@@ -187,6 +443,8 @@ export function renderCvHtml(profile, options = {}) {
       text-decoration: underline;
     }
 
+    ${academicLayoutCss}
+
     /* Section Headings */
     .cv-section-block {
       margin-top: 14px;
@@ -194,7 +452,7 @@ export function renderCvHtml(profile, options = {}) {
 
     .cv-section-title {
       font-family: var(--font-heading);
-      font-size: 11.5pt;
+      font-size: calc(11.5pt * var(--cv-font-scale, 1));
       font-weight: 700;
       color: var(--primary);
       text-transform: uppercase;
@@ -221,13 +479,13 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-entry-title {
-      font-size: 10.5pt;
+      font-size: calc(10.5pt * var(--cv-font-scale, 1));
       font-weight: 700;
       color: var(--text-main);
     }
 
     .cv-entry-date {
-      font-size: 9pt;
+      font-size: calc(9pt * var(--cv-font-scale, 1));
       font-weight: 600;
       color: var(--text-muted);
       white-space: nowrap;
@@ -235,7 +493,7 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-entry-sub {
-      font-size: 9.5pt;
+      font-size: calc(9.5pt * var(--cv-font-scale, 1));
       font-weight: 500;
       font-style: italic;
       color: var(--text-sub);
@@ -243,7 +501,7 @@ export function renderCvHtml(profile, options = {}) {
     }
 
     .cv-entry-desc {
-      font-size: 9.2pt;
+      font-size: calc(9.2pt * var(--cv-font-scale, 1));
       color: var(--text-sub);
       line-height: 1.45;
     }
@@ -252,7 +510,7 @@ export function renderCvHtml(profile, options = {}) {
       list-style-type: disc;
       margin-left: 18px;
       margin-top: 2px;
-      font-size: 9.2pt;
+      font-size: calc(9.2pt * var(--cv-font-scale, 1));
       color: var(--text-sub);
     }
     .cv-entry-bullets li {
@@ -263,11 +521,11 @@ export function renderCvHtml(profile, options = {}) {
     /* Publications List */
     .cv-pub-item {
       margin-bottom: 7px;
-      font-size: 9.2pt;
+      font-size: calc(9.2pt * var(--cv-font-scale, 1));
       line-height: 1.4;
     }
     .cv-pub-badge {
-      font-size: 7.5pt;
+      font-size: calc(7.5pt * var(--cv-font-scale, 1));
       font-weight: 700;
       text-transform: uppercase;
       background: rgba(13, 148, 136, 0.12);
@@ -279,7 +537,7 @@ export function renderCvHtml(profile, options = {}) {
     }
     .cv-pub-doi {
       font-family: var(--font-mono);
-      font-size: 8pt;
+      font-size: calc(8pt * var(--cv-font-scale, 1));
       color: var(--text-muted);
     }
 
@@ -305,7 +563,7 @@ export function renderCvHtml(profile, options = {}) {
       width: 100%;
       table-layout: fixed;
       border-collapse: collapse;
-      font-size: 7pt;
+      font-size: calc(7pt * var(--cv-font-scale, 1));
       margin-top: 6px;
     }
     .cefr-grid-table th:first-child,
@@ -332,7 +590,7 @@ export function renderCvHtml(profile, options = {}) {
     .cefr-scale-note {
       margin-top: 5px;
       color: var(--text-muted);
-      font-size: 7pt;
+      font-size: calc(7pt * var(--cv-font-scale, 1));
       line-height: 1.35;
     }
     ` : ''}
@@ -345,7 +603,7 @@ export function renderCvHtml(profile, options = {}) {
       margin-top: 6px;
     }
     .cv-ref-card {
-      font-size: 9pt;
+      font-size: calc(9pt * var(--cv-font-scale, 1));
       line-height: 1.4;
     }
     .cv-ref-name {
@@ -374,13 +632,6 @@ export function renderCvHtml(profile, options = {}) {
       }
       .cv-entry-date {
         text-align: left;
-      }
-      .cv-qr-corner {
-        position: static;
-        margin-bottom: 10px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
       }
       ${isEuropass ? `
       .europass-grid-layout {
@@ -433,7 +684,7 @@ export function renderCvHtml(profile, options = {}) {
       }
       .cefr-grid-table .cefr-skill-label {
         display: inline;
-        font-size: 6.5pt;
+        font-size: calc(6.5pt * var(--cv-font-scale, 1));
         font-weight: 600;
         line-height: 1.2;
       }
@@ -443,51 +694,81 @@ export function renderCvHtml(profile, options = {}) {
       }
     }
 
+    @media (max-width: 560px) {
+      .cv-header-wrap.cv-header-has-left-visuals.cv-header-has-right-visuals {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+        grid-template-areas:
+          "main main"
+          "visual-left visual-right";
+      }
+      .cv-header-wrap.cv-header-has-left-visuals:not(.cv-header-has-right-visuals) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+          "main"
+          "visual-left";
+      }
+      .cv-header-wrap.cv-header-has-right-visuals:not(.cv-header-has-left-visuals) {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-areas:
+          "main"
+          "visual-right";
+      }
+      .cv-header-visuals-left,
+      .cv-header-visuals-right {
+        justify-self: center;
+        margin-top: 4px;
+      }
+      .cv-header-visuals { justify-content: center; }
+    }
+
     /* Vector Print Integration */
     ${VECTOR_PRINT_CSS}
+    @page { margin: ${cvMarginMm}mm; }
     ${isDemoMode ? getDemoLockHeadCss() : ''}
   </style>
 </head>
 <body class="${isDemoMode ? 'demo-view-only' : ''}">
   ${isDemoMode ? getDemoLockOverlayHtml() : ''}
 
-  <main class="cv-sheet-container" id="cv-root">
+  <main class="cv-sheet-container ${layoutClass}${isAcademicLayout && !isEuropass ? ' cv-academic-layout' : ''}" id="cv-root">
 
     <!-- Top Header -->
-    <header class="cv-header-wrap">
-      ${showQr && qrSvg ? `
-        <div class="cv-qr-corner">
-          ${qrSvg}
-          <div class="cv-qr-label">Live Evidence</div>
+    <header class="cv-header-wrap${layout.headerAlignment === 'center' ? ' cv-header-centered' : ''}${hasPhoto ? ' cv-header-has-photo' : ''}${hasQrVisual ? ' cv-header-has-qr' : ''}${hasLeftVisuals ? ' cv-header-has-left-visuals' : ''}${hasRightVisuals ? ' cv-header-has-right-visuals' : ''}">
+      ${hasLeftVisuals ? `<div class="cv-header-visuals cv-header-visuals-left">${leftVisualMarkup}</div>` : ''}
+
+      <div class="cv-header-main">
+        <h1 class="cv-name-title">${escapeHtml(identity.fullName || identity.shortName || 'Your Full Name')}</h1>
+        <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || identity.tagline || '')}</div>
+
+        <div class="cv-contact-row">
+          ${identity.email ? `<span>Email: <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a></span>` : ''}
+          ${identity.emailUniversity ? ` &bull; <span><a href="mailto:${escapeHtml(identity.emailUniversity)}">${escapeHtml(identity.emailUniversity)}</a></span>` : ''}
+          ${identity.phone ? ` &bull; <span>Cell: ${escapeHtml(identity.phone)}</span>` : ''}
+          ${identity.location?.rawAddress || identity.location?.city ? ` &bull; <span>${escapeHtml(identity.location.rawAddress || identity.location.city)}</span>` : ''}
         </div>
-      ` : ''}
 
-      ${(options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
-        <div class="cv-photo-corner" style="position: absolute; top: 0; right: ${showQr && qrSvg ? '95px' : '0'};">
-          <img src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" style="width: 65px; height: 78px; object-fit: cover; border-radius: 4px; border: 1px solid var(--divider); display: block;" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
-        </div>
-      ` : ''}
-
-      <h1 class="cv-name-title">${escapeHtml(identity.fullName || identity.shortName || 'Your Full Name')}</h1>
-      <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || identity.tagline || '')}</div>
-
-      <div class="cv-contact-row">
-        ${identity.email ? `<span>Email: <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a></span>` : ''}
-        ${identity.emailUniversity ? ` &bull; <span><a href="mailto:${escapeHtml(identity.emailUniversity)}">${escapeHtml(identity.emailUniversity)}</a></span>` : ''}
-        ${identity.phone ? ` &bull; <span>Cell: ${escapeHtml(identity.phone)}</span>` : ''}
-        ${identity.location?.rawAddress || identity.location?.city ? ` &bull; <span>${escapeHtml(identity.location.rawAddress || identity.location.city)}</span>` : ''}
+        ${verifiedLinksArray.length ? `
+          <div class="cv-links-row">
+            ${verifiedLinksArray.join(' &bull; ')}
+          </div>
+        ` : ''}
       </div>
 
-      ${verifiedLinksArray.length ? `
-        <div class="cv-links-row">
-          ${verifiedLinksArray.join(' &bull; ')}
-        </div>
-      ` : ''}
+      ${hasRightVisuals ? `<div class="cv-header-visuals cv-header-visuals-right">${rightVisualMarkup}</div>` : ''}
     </header>
+
+    ${!isEuropass && isSecActive('skills') && skillNames.length ? `
+      <section class="cv-section-block" data-section="skills">
+        <h2 class="cv-section-title">Key Skills</h2>
+        <ul class="cv-entry-bullets">
+          ${skillNames.map((skill) => `<li>${escapeHtml(skill)}</li>`).join('')}
+        </ul>
+      </section>
+    ` : ''}
 
     ${isEuropass ? `
     <!-- Europass Structured Two-Column View -->
-    <section class="cv-section-block europass-languages-block">
+    <section class="cv-section-block europass-languages-block" data-section="languages">
       <h2 class="cv-section-title">Languages</h2>
       <table class="cefr-grid-table" aria-label="CEFR language proficiency">
         <thead>
@@ -519,7 +800,7 @@ export function renderCvHtml(profile, options = {}) {
     </section>
     <div class="europass-grid-layout">
       <aside class="europass-side-col">
-        <section class="cv-section-block">
+        <section class="cv-section-block" data-section="skills">
           <h2 class="cv-section-title">Digital Skills</h2>
           <ul class="cv-entry-bullets" style="margin-left: 14px;">
             ${(() => {
@@ -542,7 +823,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 1. Academic Background -->
     ${isSecActive('education') && education.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="education">
         <h2 class="cv-section-title">Academic Background</h2>
         ${education.map((edu) => `
           <div class="cv-entry-item">
@@ -550,8 +831,8 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-title">${escapeHtml(edu.degree)}</span>
               <span class="cv-entry-date">${escapeHtml(edu.period || '')}</span>
             </div>
-            <div class="cv-entry-sub">${escapeHtml(edu.institution)}</div>
-            ${edu.details ? `<div class="cv-entry-desc">${escapeHtml(edu.details)}</div>` : ''}
+            <div class="cv-entry-sub">${renderRichTextHtml(edu.institution)}</div>
+            ${edu.details ? `<div class="cv-entry-desc">${renderRichTextHtml(edu.details)}</div>` : ''}
             ${edu.highlights && edu.highlights.length ? `
               <ul class="cv-entry-bullets">
                 ${edu.highlights.map((h) => `<li>${escapeHtml(h)}</li>`).join('')}
@@ -562,9 +843,25 @@ export function renderCvHtml(profile, options = {}) {
       </section>
     ` : ''}
 
+    ${isSecActive('experience') && workExperience.length ? `
+      <section class="cv-section-block" data-section="experience">
+        <h2 class="cv-section-title">Professional Experience</h2>
+        ${workExperience.map((entry) => `
+          <div class="cv-entry-item">
+            <div class="cv-entry-header">
+              <span class="cv-entry-title">${escapeHtml(entry.position || '')}</span>
+              <span class="cv-entry-date">${escapeHtml(entry.period || '')}</span>
+            </div>
+            ${entry.employer || entry.location ? `<div class="cv-entry-sub">${escapeHtml([entry.employer, entry.location].filter(Boolean).join(', '))}</div>` : ''}
+            ${entry.summary ? `<div class="cv-entry-desc">${renderRichTextHtml(entry.summary)}</div>` : ''}
+          </div>
+        `).join('')}
+      </section>
+    ` : ''}
+
     <!-- 2. Research Work Involved -->
     ${isSecActive('research') && research.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="research">
         <h2 class="cv-section-title">Research Work Involved</h2>
         ${research.map((res) => `
           <div class="cv-entry-item">
@@ -573,9 +870,9 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-date">${escapeHtml(res.period || '')}</span>
             </div>
             ${res.institution ? `<div class="cv-entry-sub">${escapeHtml(res.institution)}</div>` : ''}
-            ${res.summary ? `<div class="cv-entry-desc">${escapeHtml(res.summary)}</div>` : ''}
+            ${res.summary ? `<div class="cv-entry-desc">${renderRichTextHtml(res.summary)}</div>` : ''}
             ${res.tags && res.tags.length ? `
-              <div style="font-size: 8pt; color: var(--text-muted); margin-top: 2px;">
+              <div style="font-size: calc(8pt * var(--cv-font-scale, 1)); color: var(--text-muted); margin-top: 2px;">
                 Keywords: ${res.tags.map((t) => escapeHtml(t)).join(', ')}
               </div>
             ` : ''}
@@ -586,12 +883,12 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 3. Publications & Conference Papers -->
     ${isSecActive('publications') && publications.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="publications">
         <h2 class="cv-section-title">Publications &amp; Scientific Protocols</h2>
         ${publications.map((pub) => `
           <div class="cv-pub-item">
             <span class="cv-pub-badge">${escapeHtml(pub.status || 'Published')}</span>
-            <strong>${escapeHtml(pub.title)}</strong> (${escapeHtml(pub.year || '')}).
+            <strong>${renderRichTextHtml(pub.title)}</strong> (${escapeHtml(pub.year || '')}).
             ${pub.authors ? `<span>${escapeHtml(pub.authors)}.</span> ` : ''}
             ${pub.journal ? `<em>${escapeHtml(pub.journal)}.</em> ` : ''}
             ${pub.doi ? `<span class="cv-pub-doi">DOI: <a href="https://doi.org/${escapeHtml(pub.doi)}" target="_blank">${escapeHtml(pub.doi)}</a></span>` : ''}
@@ -602,7 +899,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 4. Scientific Platforms & Software -->
     ${isSecActive('projects') && projects.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="projects">
         <h2 class="cv-section-title">Scientific &amp; Software Platforms</h2>
         ${projects.map((p) => `
           <div class="cv-entry-item">
@@ -611,9 +908,9 @@ export function renderCvHtml(profile, options = {}) {
               <span class="cv-entry-date">${escapeHtml(p.category || 'Platform')}</span>
             </div>
             ${p.badge ? `<div class="cv-entry-sub">${escapeHtml(p.badge)}</div>` : ''}
-            ${p.description ? `<div class="cv-entry-desc">${escapeHtml(p.description)}</div>` : ''}
+            ${p.description ? `<div class="cv-entry-desc">${renderRichTextHtml(p.description)}</div>` : ''}
             ${p.linkDemo || p.linkCode ? `
-              <div style="font-size: 8.5pt; margin-top: 2px;">
+              <div style="font-size: calc(8.5pt * var(--cv-font-scale, 1)); margin-top: 2px;">
                 ${p.linkDemo ? `<a href="${sanitizeUrl(p.linkDemo)}" target="_blank" style="color: var(--primary); margin-right: 8px;">Live Platform</a>` : ''}
                 ${p.linkCode ? `<a href="${sanitizeUrl(p.linkCode)}" target="_blank" style="color: var(--text-muted);">Repository</a>` : ''}
               </div>
@@ -625,13 +922,13 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 5. Training & Certifications -->
     ${isSecActive('training') && certifications.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="training">
         <h2 class="cv-section-title">Training &amp; Professional Certifications</h2>
         <ul class="cv-entry-bullets">
           ${certifications.map((c) => `
             <li>
               <strong>${escapeHtml(c.title)}</strong> &bull; ${escapeHtml(c.issuer || '')} (${escapeHtml(c.date || '')})
-              ${c.credentialUrl && c.credentialUrl !== '#' ? ` &mdash; <a href="${sanitizeUrl(c.credentialUrl)}" target="_blank" style="font-size: 8pt; color: var(--primary);">Verify</a>` : ''}
+              ${c.credentialUrl && c.credentialUrl !== '#' ? ` &mdash; <a href="${sanitizeUrl(c.credentialUrl)}" target="_blank" style="font-size: calc(8pt * var(--cv-font-scale, 1)); color: var(--primary);">Verify</a>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -640,13 +937,13 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 6. Awards and Activities -->
     ${isSecActive('awards') && awards.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="awards">
         <h2 class="cv-section-title">Awards &amp; Scientific Honors</h2>
         <ul class="cv-entry-bullets">
           ${awards.map((a) => `
             <li>
               <strong>${escapeHtml(a.title)}</strong> &bull; ${escapeHtml(a.issuer || '')} (${escapeHtml(a.year || '')})
-              ${a.description ? `<div style="font-size: 8.8pt; color: var(--text-muted);">${escapeHtml(a.description)}</div>` : ''}
+              ${a.description ? `<div style="font-size: calc(8.8pt * var(--cv-font-scale, 1)); color: var(--text-muted);">${renderRichTextHtml(a.description)}</div>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -655,19 +952,19 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 7. Leadership and Affiliations -->
     ${isSecActive('leadership') && (leadership.length || volunteering.length) ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="leadership">
         <h2 class="cv-section-title">Leadership &amp; Affiliations</h2>
         <ul class="cv-entry-bullets">
           ${leadership.map((l) => `
             <li>
               <strong>${escapeHtml(l.role)}</strong> &bull; ${escapeHtml(l.organization || '')} (${escapeHtml(l.period || '')})
-              ${l.description ? `<span style="color: var(--text-muted);"> &mdash; ${escapeHtml(l.description)}</span>` : ''}
+              ${l.description ? `<span style="color: var(--text-muted);"> &mdash; ${renderRichTextHtml(l.description)}</span>` : ''}
             </li>
           `).join('')}
           ${volunteering.map((v) => `
             <li>
               <strong>${escapeHtml(v.role)}</strong> &bull; ${escapeHtml(v.organization || '')} (${escapeHtml(v.period || '')})
-              ${v.description ? `<span style="color: var(--text-muted);"> &mdash; ${escapeHtml(v.description)}</span>` : ''}
+              ${v.description ? `<span style="color: var(--text-muted);"> &mdash; ${renderRichTextHtml(v.description)}</span>` : ''}
             </li>
           `).join('')}
         </ul>
@@ -676,7 +973,7 @@ export function renderCvHtml(profile, options = {}) {
 
     <!-- 8. References -->
     ${isSecActive('references') && references.length ? `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="references">
         <h2 class="cv-section-title">Academic References</h2>
         <div class="cv-ref-grid">
           ${references.map((ref) => `
@@ -698,13 +995,13 @@ export function renderCvHtml(profile, options = {}) {
     ` : ''}
 
     ${customSections.length ? customSections.map((sec) => `
-      <section class="cv-section-block">
+      <section class="cv-section-block" data-section="customSections">
         <h2 class="cv-section-title">${escapeHtml(sec.title || 'Additional Section')}</h2>
         ${Array.isArray(sec.items) && sec.items.length ? `
           <ul class="cv-entry-bullets">
             ${sec.items.map((item) => `<li>${escapeHtml(typeof item === 'string' ? item : (item.title || item.description || ''))}</li>`).join('')}
           </ul>
-        ` : (sec.content ? `<div class="cv-entry-desc">${escapeHtml(sec.content)}</div>` : '')}
+        ` : (sec.content ? `<div class="cv-entry-desc">${renderRichTextHtml(sec.content)}</div>` : '')}
       </section>
     `).join('') : ''}
 

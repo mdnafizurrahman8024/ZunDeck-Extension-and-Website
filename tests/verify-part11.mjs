@@ -131,14 +131,21 @@ describe('Part-11 End-to-End Bug Hunt & Quality Overhaul Verification', () => {
     assert.ok(html.includes('ve-motion-ticker'), 'Contains ticker motion select');
     assert.ok(html.includes('ve-motion-marquee'), 'Contains marquee speed select');
     assert.ok(html.includes('Visual Effects &amp; Motion Controls'), 'Contains section heading');
+    assert.ok(html.includes('ve-portfolio-font-scale') && html.includes('ve-portfolio-content-width'), 'Contains portfolio typography and page width controls');
+    assert.ok(html.includes('ve-portfolio-avatar-size'), 'Contains portfolio image sizing control');
+    const editorMarkup = editor.generateEditorHtml();
+    assert.ok(editorMarkup.includes('data-rich-format="bold"') && editorMarkup.includes('data-rich-format="underline"'), 'Contains rich text formatting toolbar');
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/index.html'), 'utf8');
+    assert.ok(indexHtml.includes('letter-style-scale') && indexHtml.includes('letter-style-margin'), 'Contains SOP size and margin controls');
+    assert.ok(indexHtml.includes('cv-style-qr-size') && indexHtml.includes('cv-style-photo-side') && indexHtml.includes('cv-style-qr-side'), 'Contains CV image and QR size and position controls');
   });
 
   it('9. CV Studio Optional Profile Photo Toggle works cleanly', () => {
     const cvWithoutPhoto = renderCvHtml(profile, { showPhoto: false });
     const cvWithPhoto = renderCvHtml(profile, { showPhoto: true });
 
-    assert.ok(cvWithPhoto.includes('cv-photo-corner'), 'Includes photo corner when showPhoto is true');
-    assert.ok(!cvWithoutPhoto.includes('cv-photo-corner'), 'Excludes photo corner when showPhoto is false');
+    assert.ok(cvWithPhoto.includes('<div class="cv-photo-corner">'), 'Includes photo markup when showPhoto is true');
+    assert.ok(!cvWithoutPhoto.includes('<div class="cv-photo-corner">'), 'Excludes photo markup when showPhoto is false');
 
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/index.html'), 'utf8');
     assert.ok(indexHtml.includes('id="btn-toggle-photo"'), 'Contains photo toggle button in CV toolbar');

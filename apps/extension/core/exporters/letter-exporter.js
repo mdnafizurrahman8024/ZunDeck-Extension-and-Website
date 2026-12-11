@@ -1,4 +1,6 @@
 import { buildZip, xmlEscape } from './docx-exporter.js';
+import { renderRichTextHtml } from '../utils/rich-text.js';
+import { renderRichTextDocx } from '../utils/rich-text.js';
 
 function escapeHtml(str) {
   if (!str) return '';
@@ -19,8 +21,12 @@ export function renderLetterHtml(letterData = {}) {
     paragraphs = [],
     signoff = 'Sincerely,',
     showLetterhead = true,
-    modeId = 'sop'
+    modeId = 'sop',
+    fontScale = 100,
+    marginMm = 16
   } = letterData;
+  const normalizedFontScale = Math.max(0.8, Math.min(1.3, (Number(fontScale) || 100) / 100));
+  const normalizedMarginMm = Math.max(10, Math.min(25, Number(marginMm) || 16));
 
   const senderName = escapeHtml(sender.name || 'Md. Nafizur Rahman');
   const senderRole = escapeHtml(sender.role || 'Doctor of Veterinary Medicine (DVM)');
@@ -39,7 +45,7 @@ export function renderLetterHtml(letterData = {}) {
     const raw = String(p).trim();
     if (!raw) return '';
     // Highlight [USER INPUT NEEDED: ...] in amber badge
-    const withBadges = escapeHtml(raw).replace(
+    const withBadges = renderRichTextHtml(raw).replace(
       /\[USER INPUT NEEDED:([^\]]+)\]/g,
       '<span class="letter-placeholder-pill"><i class="fa-solid fa-pen-to-square"></i> [USER INPUT NEEDED:$1]</span>'
     );
@@ -74,6 +80,7 @@ export function renderLetterHtml(letterData = {}) {
       --color-placeholder-bg: #fef3c7;
       --color-placeholder-border: #f59e0b;
       --color-placeholder-text: #92400e;
+      --letter-font-scale: ${normalizedFontScale};
     }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -82,7 +89,7 @@ export function renderLetterHtml(letterData = {}) {
       background-color: var(--color-page-bg);
       color: var(--color-text);
       line-height: 1.65;
-      font-size: 14.5px;
+      font-size: calc(14.5px * var(--letter-font-scale));
       padding: 32px 16px;
       display: flex;
       justify-content: center;
@@ -97,7 +104,7 @@ export function renderLetterHtml(letterData = {}) {
       border: 1px solid var(--color-border);
       border-radius: 6px;
       box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.08);
-      padding: 56px 64px;
+      padding: calc(56px * var(--letter-font-scale)) calc(64px * var(--letter-font-scale));
       position: relative;
     }
 
@@ -219,7 +226,7 @@ export function renderLetterHtml(letterData = {}) {
     @media print {
       @page {
         size: A4;
-        margin: 18mm 16mm;
+        margin: ${normalizedMarginMm}mm;
       }
       body {
         background: #ffffff;
@@ -303,6 +310,9 @@ export function exportLetterDocx(letterData = {}) {
   const senderInst = xmlEscape(sender.institution || '');
   const senderEmail = xmlEscape(sender.email || '');
   const senderLocation = xmlEscape(sender.location || '');
+  const fontScale = Math.max(0.8, Math.min(1.3, (Number(letterData.fontScale) || 100) / 100));
+  const marginMm = Math.max(10, Math.min(25, Number(letterData.marginMm) || 16));
+  const pageMargin = Math.round(marginMm * 56.7);
 
   const pXmlNodes = [];
 
@@ -388,10 +398,7 @@ export function exportLetterDocx(letterData = {}) {
         <w:pPr>
           <w:spacing w:before="100" w:after="140" w:line="300" w:lineRule="auto"/>
         </w:pPr>
-        <w:r>
-          <w:rPr><w:sz w:val="21"/></w:rPr>
-          <w:t xml:space="preserve">${xmlEscape(raw)}</w:t>
-        </w:r>
+        ${renderRichTextDocx(raw, { size: 10.5 })}
       </w:p>
     `);
   }
@@ -400,10 +407,7 @@ export function exportLetterDocx(letterData = {}) {
   pXmlNodes.push(`
     <w:p>
       <w:pPr><w:spacing w:before="240" w:after="40"/></w:pPr>
-      <w:r>
-        <w:rPr><w:sz w:val="21"/></w:rPr>
-        <w:t xml:space="preserve">${xmlEscape(signoff)}</w:t>
-      </w:r>
+      ${renderRichTextDocx(signoff, { size: 10.5 })}
     </w:p>
   `);
 
@@ -413,7 +417,7 @@ export function exportLetterDocx(letterData = {}) {
     ${pXmlNodes.join('\n')}
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720"/>
+      <w:pgMar w:top="${pageMargin}" w:right="${pageMargin}" w:bottom="${pageMargin}" w:left="${pageMargin}" w:header="720" w:footer="720"/>
     </w:sectPr>
   </w:body>
 </w:document>`;
@@ -433,11 +437,13 @@ export function exportLetterDocx(letterData = {}) {
   const wordRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
 
+  const scaledDocumentXml = documentXml.replace(/(<w:sz w:val=")([0-9]+)("\/>)/g, (_, before, size, after) => `${before}${Math.max(12, Math.round(Number(size) * fontScale))}${after}`);
+
   return buildZip([
     { name: '[Content_Types].xml', data: contentTypesXml },
     { name: '_rels/.rels', data: relsXml },
     { name: 'word/_rels/document.xml.rels', data: wordRelsXml },
-    { name: 'word/document.xml', data: documentXml }
+    { name: 'word/document.xml', data: scaledDocumentXml }
   ]);
 }
 

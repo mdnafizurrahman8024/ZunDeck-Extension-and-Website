@@ -9,6 +9,7 @@ test('createDefaultProfile produces a valid ZunProfileV1 object', () => {
   assert.ok(profile.identity.fullName);
   assert.ok(profile.links);
   assert.ok(Array.isArray(profile.metrics));
+  assert.ok(Array.isArray(profile.workExperience));
   assert.ok(Array.isArray(profile.languages));
   assert.ok(profile.displayConfig);
 
@@ -28,7 +29,14 @@ test('normalizeProfile handles empty inputs and hydrates fallback', () => {
   const normalized = normalizeProfile(null);
   assert.equal(normalized.schemaVersion, 'ZunProfileV1');
   assert.ok(normalized.identity.fullName);
+  assert.deepEqual(normalized.workExperience, []);
   assert.deepEqual(normalized.languages, []);
+});
+
+test('normalizeProfile preserves work experience and defaults invalid values to an empty collection', () => {
+  const entries = [{ position: 'Analyst', employer: 'Example Org', period: '2022 – Present' }];
+  assert.deepEqual(normalizeProfile({ workExperience: entries }).workExperience, entries);
+  assert.deepEqual(normalizeProfile({ workExperience: 'invalid' }).workExperience, []);
 });
 
 test('mother-fallback.json adheres strictly to ZunProfileV1 schema', () => {

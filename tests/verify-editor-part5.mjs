@@ -46,6 +46,12 @@ import {
   LivePreviewController
 } from '../core/ui/live-preview.js';
 import { VisualEditorController } from '../core/ui/visual-editor.js';
+import {
+  loadPrivateVault,
+  savePrivateVault,
+  loadWorkspace,
+  saveWorkspace
+} from '../core/storage/vault-storage.js';
 
 import { renderPortfolioHtml } from '../core/engines/portfolio-engine.js';
 import { renderCvHtml } from '../core/engines/cv-engine.js';
@@ -70,6 +76,71 @@ test('Visual Editor exposes editable CEFR language levels for Europass CVs', () 
   assert.ok(pane.includes('B2 - Independent user'));
   assert.ok(pane.includes('btn-add-language'));
   assert.ok(pane.includes('delete-language'));
+});
+
+test('Visual Editor exposes editable Work Experience collection entries', () => {
+  const editor = new VisualEditorController({
+    profile: {
+      workExperience: [{
+        position: 'Research Associate',
+        employer: 'Northstar Institute',
+        location: 'Berlin',
+        period: '2022 – Present',
+        summary: 'Led field studies.'
+      }]
+    }
+  });
+  const pane = editor.renderExperiencePane();
+
+  assert.ok(pane.includes('Research Associate'));
+  assert.ok(pane.includes('Northstar Institute'));
+  assert.ok(pane.includes('data-edit-collection="workExperience"'));
+  assert.ok(pane.includes('data-field="position"'));
+  assert.ok(pane.includes('data-field="period"'));
+  assert.ok(pane.includes('data-field="summary"'));
+  assert.ok(pane.includes('btn-add-experience'));
+  assert.ok(pane.includes('delete-experience'));
+  assert.ok(new VisualEditorController({ profile: {} }).renderExperiencePane().includes('No work experience added yet.'));
+});
+
+test('Visual Editor autosave preserves private vault data and unrelated workspace state', async () => {
+  const previousVault = await loadPrivateVault();
+  const previousWorkspace = await loadWorkspace();
+  const privateNote = { id: 'preserve-note', title: 'Keep this note', content: 'Preserve this private data.' };
+  const workspaceMeta = {
+    ...previousWorkspace,
+    cvProfiles: [{ id: 'preserve-cv' }],
+    activeLetterDrafts: [{ id: 'preserve-letter' }],
+    activeTemplates: { portfolio: 'keep-portfolio', cv: 'keep-cv' }
+  };
+  const profile = {
+    meta: { isCustomWorkspace: true },
+    workExperience: [{ position: 'Autosave Regression Test' }]
+  };
+
+  try {
+    await savePrivateVault({
+      ...previousVault,
+      keys: { ...previousVault.keys, gemini: 'preserve-test-value' },
+      ideaNotes: [privateNote]
+    });
+    await saveWorkspace(workspaceMeta);
+
+    const editor = new VisualEditorController({ profile });
+    await editor.autoSave.flush(profile);
+
+    const savedVault = await loadPrivateVault();
+    const savedWorkspace = await loadWorkspace();
+    assert.equal(savedVault.keys.gemini, 'preserve-test-value');
+    assert.deepEqual(savedVault.ideaNotes, [privateNote]);
+    assert.deepEqual(savedWorkspace.cvProfiles, workspaceMeta.cvProfiles);
+    assert.deepEqual(savedWorkspace.activeLetterDrafts, workspaceMeta.activeLetterDrafts);
+    assert.deepEqual(savedWorkspace.activeTemplates, workspaceMeta.activeTemplates);
+    assert.deepEqual(savedWorkspace.activeProfile, profile);
+  } finally {
+    await savePrivateVault(previousVault);
+    await saveWorkspace(previousWorkspace);
+  }
 });
 
 test('Drag-and-Drop and Array Reordering logic correctly manipulates item positions', () => {

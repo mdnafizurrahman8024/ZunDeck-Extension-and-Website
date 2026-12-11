@@ -1,5 +1,9 @@
 // Zero-dependency pure JavaScript QR Code Generator (SVG output)
-// Encodes alphanumeric/binary URLs into standard QR Code matrix (Version 2-4)
+// Encodes UTF-8 text into a standard QR Code matrix (Versions 3-5, error correction L).
+
+import { escapeHtml } from '../security/index.js';
+
+export const QR_MAX_BYTES = 106;
 
 function createPolynomial(coefficients) {
   return coefficients;
@@ -30,8 +34,8 @@ function rsGeneratorPoly(degree) {
   for (let i = 0; i < degree; i++) {
     const next = new Array(poly.length + 1).fill(0);
     for (let j = 0; j < poly.length; j++) {
-      next[j] ^= gfMultiply(poly[j], EXP_TABLE[i]);
-      next[j + 1] ^= poly[j];
+      next[j] ^= poly[j];
+      next[j + 1] ^= gfMultiply(poly[j], EXP_TABLE[i]);
     }
     poly = next;
   }
@@ -54,9 +58,16 @@ function rsCalculateEcc(data, eccCount) {
   return info.slice(data.length);
 }
 
-// QR Matrix Builder (Version 3: 29x29 matrix, capacity ~53 alphanumeric/byte characters)
 export function generateQrMatrix(text) {
-  const size = 29; // Version 3
+  const utf8Bytes = new TextEncoder().encode(text);
+  if (utf8Bytes.length > QR_MAX_BYTES) {
+    throw new RangeError(`QR payload exceeds the ${QR_MAX_BYTES}-byte capacity.`);
+  }
+
+  const version = utf8Bytes.length <= 53 ? 3 : (utf8Bytes.length <= 78 ? 4 : 5);
+  const size = 17 + (version * 4);
+  const dataCodewords = version === 3 ? 55 : (version === 4 ? 80 : 108);
+  const eccCodewords = version === 3 ? 15 : (version === 4 ? 20 : 26);
   const matrix = Array.from({ length: size }, () => new Array(size).fill(null));
 
   // Function to stamp Finder Patterns
@@ -85,12 +96,13 @@ export function generateQrMatrix(text) {
   stampFinder(0, size - 7);
   stampFinder(size - 7, 0);
 
-  // Alignment pattern at (20, 20)
+  // Alignment pattern at the lower-right alignment center for versions 3-5.
+  const alignmentCenter = size - 7;
   for (let r = -2; r <= 2; r++) {
     for (let c = -2; c <= 2; c++) {
       const isBorder = Math.max(Math.abs(r), Math.abs(c)) === 2;
       const isCenter = r === 0 && c === 0;
-      matrix[22 + r][22 + c] = (isBorder || isCenter) ? 1 : 0;
+      matrix[alignmentCenter + r][alignmentCenter + c] = (isBorder || isCenter) ? 1 : 0;
     }
   }
 
@@ -101,16 +113,15 @@ export function generateQrMatrix(text) {
   }
 
   // Dark module
-  matrix[4 * 3 + 9][8] = 1;
+  matrix[4 * version + 9][8] = 1;
 
-  // Encode byte data
-  const utf8Bytes = new TextEncoder().encode(text);
+  // Encode byte data in byte mode (versions 3-5 use an 8-bit character count).
   const dataBits = [];
 
   // Mode indicator: 0100 for Byte
   dataBits.push(0, 1, 0, 0);
   // Character count (8 bits for V3)
-  const len = Math.min(utf8Bytes.length, 55);
+  const len = utf8Bytes.length;
   for (let b = 7; b >= 0; b--) dataBits.push((len >> b) & 1);
 
   // Append bytes
@@ -129,16 +140,15 @@ export function generateQrMatrix(text) {
     rawBytes.push(byteVal);
   }
 
-  // Pad up to 44 codewords (V3-M capacity)
+  // Pad to the selected version's data-codeword capacity.
   const padPatterns = [0xec, 0x11];
   let pIdx = 0;
-  while (rawBytes.length < 44) {
+  while (rawBytes.length < dataCodewords) {
     rawBytes.push(padPatterns[pIdx % 2]);
     pIdx++;
   }
 
-  // ECC generation (26 ecc codewords)
-  const eccBytes = rsCalculateEcc(new Uint8Array(rawBytes), 26);
+  const eccBytes = rsCalculateEcc(new Uint8Array(rawBytes), eccCodewords);
   const allCodewords = [...rawBytes, ...eccBytes];
 
   // Convert all codewords to bit stream
@@ -146,6 +156,12 @@ export function generateQrMatrix(text) {
   for (const cw of allCodewords) {
     for (let b = 7; b >= 0; b--) finalBits.push((cw >> b) & 1);
   }
+
+  // Reserve both format-information copies before data placement.
+  for (let c = 0; c <= 8; c++) if (c !== 6) matrix[8][c] = 0;
+  for (let r = 7; r >= 0; r--) if (r !== 6) matrix[r][8] = 0;
+  for (let r = size - 1; r >= size - 7; r--) matrix[r][8] = 0;
+  for (let c = size - 8; c < size; c++) matrix[8][c] = 0;
 
   // Place data bits in matrix (skipping function patterns)
   let bitIdx = 0;
@@ -169,8 +185,8 @@ export function generateQrMatrix(text) {
     dir = -dir;
   }
 
-  // Stamp format info (mask 000 with Medium error correction)
-  const formatBits = [1, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0];
+  // Format info for error correction level L and mask pattern 000.
+  const formatBits = [1, 1, 1, 0, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0];
   let fIdx = 0;
   for (let c = 0; c <= 8; c++) {
     if (c !== 6) matrix[8][c] = formatBits[fIdx++];
@@ -207,7 +223,7 @@ export function generateQrSvg(text, options = {}) {
   }
 
   return `
-    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" class="cv-smart-qr-svg" role="img" aria-label="QR Code to ${text}">
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}" class="cv-smart-qr-svg" role="img" aria-label="QR Code to ${escapeHtml(text)}">
       ${bgColor !== 'transparent' ? `<rect width="100%" height="100%" fill="${bgColor}" rx="6"/>` : ''}
       <path d="${pathData.trim()}" fill="${color}"/>
     </svg>
