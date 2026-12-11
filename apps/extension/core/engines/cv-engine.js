@@ -255,22 +255,62 @@ export function renderCvHtml(profile, options = {}) {
 
     /* Header Layout */
     .cv-header-wrap {
-      position: relative;
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      align-items: start;
+      gap: 14px;
       margin-bottom: 14px;
       ${layout.headerAlignment === 'center' ? 'text-align: center;' : 'text-align: left;'}
     }
 
+    .cv-header-main {
+      min-width: 0;
+    }
+
+    .cv-header-centered {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .cv-header-visuals {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .cv-header-centered .cv-header-visuals {
+      grid-column: 1;
+      justify-self: center;
+    }
+
+    .cv-photo-image {
+      width: 65px;
+      height: 78px;
+      object-fit: cover;
+      border-radius: 4px;
+      border: 1px solid var(--divider);
+      display: block;
+    }
+
     .cv-qr-corner {
-      position: absolute;
-      top: 0;
-      right: 0;
       text-align: center;
     }
+
+    .cv-qr-frame {
+      padding: 10px;
+      background: #fff;
+      border: 1px solid var(--divider);
+      border-radius: 7px;
+    }
+
+    .cv-qr-frame svg {
+      display: block;
+    }
+
     .cv-qr-label {
       font-size: 6.5pt;
       font-family: var(--font-mono);
       color: var(--text-muted);
-      margin-top: 2px;
+      margin-top: 4px;
       text-transform: uppercase;
       letter-spacing: 0.5px;
     }
@@ -296,6 +336,7 @@ export function renderCvHtml(profile, options = {}) {
       font-size: 8.8pt;
       color: var(--text-muted);
       margin-bottom: 5px;
+      overflow-wrap: anywhere;
     }
     .cv-contact-row a {
       color: var(--text-sub);
@@ -309,6 +350,7 @@ export function renderCvHtml(profile, options = {}) {
       font-size: 8.5pt;
       display: flex;
       flex-wrap: wrap;
+      overflow-wrap: anywhere;
       ${layout.headerAlignment === 'center' ? 'justify-content: center;' : 'justify-content: flex-start;'}
       gap: 10px;
     }
@@ -511,12 +553,13 @@ export function renderCvHtml(profile, options = {}) {
       .cv-entry-date {
         text-align: left;
       }
-      .cv-qr-corner {
-        position: static;
-        margin-bottom: 10px;
-        display: flex;
-        align-items: center;
-        gap: 8px;
+      .cv-header-wrap {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .cv-header-visuals {
+        grid-column: 1;
+        justify-self: center;
+        margin-top: 10px;
       }
       ${isEuropass ? `
       .europass-grid-layout {
@@ -596,33 +639,39 @@ export function renderCvHtml(profile, options = {}) {
     ` : ''}
 
     <!-- Top Header -->
-    <header class="cv-header-wrap">
-      ${showQr && qrSvg ? `
-        <div class="cv-qr-corner">
-          ${qrSvg}
-          <div class="cv-qr-label">Live Evidence</div>
+    <header class="cv-header-wrap${layout.headerAlignment === 'center' ? ' cv-header-centered' : ''}">
+      <div class="cv-header-main">
+        <h1 class="cv-name-title">${escapeHtml(identity.fullName || identity.shortName || 'Your Full Name')}</h1>
+        <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || identity.tagline || '')}</div>
+
+        <div class="cv-contact-row">
+          ${identity.email ? `<span>Email: <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a></span>` : ''}
+          ${identity.emailUniversity ? ` &bull; <span><a href="mailto:${escapeHtml(identity.emailUniversity)}">${escapeHtml(identity.emailUniversity)}</a></span>` : ''}
+          ${identity.phone ? ` &bull; <span>Cell: ${escapeHtml(identity.phone)}</span>` : ''}
+          ${identity.location?.rawAddress || identity.location?.city ? ` &bull; <span>${escapeHtml(identity.location.rawAddress || identity.location.city)}</span>` : ''}
         </div>
-      ` : ''}
 
-      ${(options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
-        <div class="cv-photo-corner" style="position: absolute; top: 0; right: ${showQr && qrSvg ? '95px' : '0'};">
-          <img src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" style="width: 65px; height: 78px; object-fit: cover; border-radius: 4px; border: 1px solid var(--divider); display: block;" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
-        </div>
-      ` : ''}
-
-      <h1 class="cv-name-title">${escapeHtml(identity.fullName || identity.shortName || 'Your Full Name')}</h1>
-      <div class="cv-inst-line">${escapeHtml(identity.institution || identity.roleBadge || identity.tagline || '')}</div>
-
-      <div class="cv-contact-row">
-        ${identity.email ? `<span>Email: <a href="mailto:${escapeHtml(identity.email)}">${escapeHtml(identity.email)}</a></span>` : ''}
-        ${identity.emailUniversity ? ` &bull; <span><a href="mailto:${escapeHtml(identity.emailUniversity)}">${escapeHtml(identity.emailUniversity)}</a></span>` : ''}
-        ${identity.phone ? ` &bull; <span>Cell: ${escapeHtml(identity.phone)}</span>` : ''}
-        ${identity.location?.rawAddress || identity.location?.city ? ` &bull; <span>${escapeHtml(identity.location.rawAddress || identity.location.city)}</span>` : ''}
+        ${verifiedLinksArray.length ? `
+          <div class="cv-links-row">
+            ${verifiedLinksArray.join(' &bull; ')}
+          </div>
+        ` : ''}
       </div>
 
-      ${verifiedLinksArray.length ? `
-        <div class="cv-links-row">
-          ${verifiedLinksArray.join(' &bull; ')}
+      ${(showQr && qrSvg) || (options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
+        <div class="cv-header-visuals">
+          ${(options.showPhoto && (identity.cvPhoto || identity.avatar)) ? `
+            <div class="cv-photo-corner">
+              <img class="cv-photo-image" src="${sanitizeUrl(identity.cvPhoto || identity.avatar)}" alt="${escapeHtml(identity.fullName || 'Photo')}" ${isDemoMode ? `onerror="this.onerror=null; this.src='assets/ZUN.png';"` : `onerror="this.style.display='none';"`}>
+            </div>
+          ` : ''}
+
+          ${showQr && qrSvg ? `
+            <div class="cv-qr-corner">
+              <div class="cv-qr-frame">${qrSvg}</div>
+              <div class="cv-qr-label">Portfolio</div>
+            </div>
+          ` : ''}
         </div>
       ` : ''}
     </header>

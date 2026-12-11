@@ -167,6 +167,29 @@ test('cv-acad-flagship faithfully renders verified links, dates and publications
   assert.ok(html.includes('cv-smart-qr-svg'));
 });
 
+test('CV header reserves separate space for the photo and portfolio QR code', () => {
+  const profile = {
+    ...fallbackData,
+    identity: { ...fallbackData.identity, cvPhoto: 'https://example.org/profile.jpg' },
+    links: { ...fallbackData.links, personalWebsite: 'https://portfolio.example.org/alex' }
+  };
+  const html = renderCvHtml(profile, {
+    templateId: 'cv-acad-flagship',
+    showQr: true,
+    showPhoto: true,
+    isDemoMode: false
+  });
+
+  assert.ok(html.includes('<header class="cv-header-wrap cv-header-centered">'));
+  assert.ok(html.includes('<div class="cv-header-main">'));
+  assert.ok(html.includes('<div class="cv-header-visuals">'));
+  assert.ok(html.includes('<div class="cv-qr-frame">'));
+  assert.ok(html.includes('aria-label="QR Code to https://portfolio.example.org/alex"'));
+  assert.ok(html.includes('>Portfolio</div>'));
+  assert.ok(!html.includes('Live Evidence'));
+  assert.ok(!html.includes('right: 95px'));
+});
+
 test('cv-acad-europass renders an editable five-skill CEFR language table', () => {
   const profile = {
     ...fallbackData,
