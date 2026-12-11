@@ -439,3 +439,154 @@ export function generateDocxBlob(profile) {
     { name: 'word/document.xml', data: documentXml }
   ]);
 }
+
+export function generateResumeDocxBlob(profile = {}) {
+  const identity = profile.identity || {};
+  const links = profile.links || {};
+  const workExperience = Array.isArray(profile.workExperience) ? profile.workExperience : [];
+  const projects = Array.isArray(profile.projects) ? profile.projects : [];
+  const education = Array.isArray(profile.education) ? profile.education : [];
+  const certifications = Array.isArray(profile.certifications) ? profile.certifications : [];
+  const awards = Array.isArray(profile.awards) ? profile.awards : [];
+  const languages = Array.isArray(profile.languages) ? profile.languages : [];
+  const skills = Object.values(profile.skills || {})
+    .flatMap((category) => Array.isArray(category?.skills)
+      ? category.skills.map((skill) => (typeof skill === 'string' ? skill : skill?.name))
+      : [])
+    .filter(Boolean);
+  const languageEntries = languages.map((language) => {
+    const name = language.name || language.language;
+    const level = language.level || language.proficiency || language.listening;
+    return [name, level].filter(Boolean).join(': ');
+  }).filter(Boolean);
+  const summary = identity.tagline
+    || profile.summary
+    || (Array.isArray(identity.bioParagraphs) ? identity.bioParagraphs.find(Boolean) : '');
+  const contactPieces = [
+    identity.email,
+    identity.phone,
+    identity.location?.city || identity.location?.country
+  ].filter(Boolean).join('  |  ');
+  const linksPieces = [
+    links.linkedin ? `LinkedIn: ${links.linkedin}` : '',
+    links.github ? `GitHub: ${links.github}` : '',
+    links.personalWebsite ? `Portfolio: ${links.personalWebsite}` : ''
+  ].filter(Boolean).join('  |  ');
+
+  const documentXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p>
+      <w:pPr><w:spacing w:after="40"/></w:pPr>
+      <w:r>
+        <w:rPr><w:b/><w:color w:val="0F172A"/><w:sz w:val="36"/></w:rPr>
+        <w:t>${xmlEscape(identity.fullName || identity.shortName || 'Your Name')}</w:t>
+      </w:r>
+    </w:p>
+    <w:p>
+      <w:pPr><w:spacing w:after="50"/></w:pPr>
+      <w:r>
+        <w:rPr><w:color w:val="334155"/><w:sz w:val="21"/></w:rPr>
+        <w:t>${xmlEscape(identity.roleBadge || identity.institution || '')}</w:t>
+      </w:r>
+    </w:p>
+    ${contactPieces ? `
+    <w:p>
+      <w:pPr><w:spacing w:after="40"/></w:pPr>
+      <w:r><w:rPr><w:color w:val="64748B"/><w:sz w:val="18"/></w:rPr><w:t>${xmlEscape(contactPieces)}</w:t></w:r>
+    </w:p>` : ''}
+    ${linksPieces ? `
+    <w:p>
+      <w:pPr><w:spacing w:after="120"/></w:pPr>
+      <w:r><w:rPr><w:color w:val="0D9488"/><w:sz w:val="17"/></w:rPr><w:t>${xmlEscape(linksPieces)}</w:t></w:r>
+    </w:p>` : ''}
+    ${summary ? `
+      ${pHeading('Professional Summary')}
+      <w:p>
+        <w:pPr><w:spacing w:after="60"/></w:pPr>
+        <w:r><w:rPr><w:sz w:val="19"/></w:rPr><w:t>${xmlEscape(summary)}</w:t></w:r>
+      </w:p>
+    ` : ''}
+    ${skills.length ? `
+      ${pHeading('Key Skills')}
+      ${pEntry(skills.join('  •  '), '', '', [])}
+    ` : ''}
+    ${workExperience.length ? `
+      ${pHeading('Professional Experience')}
+      ${workExperience.map((entry) => pEntry(
+        entry.position,
+        entry.period,
+        [entry.employer, entry.location].filter(Boolean).join(' | '),
+        [
+          entry.summary,
+          ...(Array.isArray(entry.highlights) ? entry.highlights : [])
+        ].filter(Boolean)
+      )).join('')}
+    ` : ''}
+    ${projects.length ? `
+      ${pHeading('Selected Projects')}
+      ${projects.map((project) => pEntry(
+        project.title,
+        project.period || project.category,
+        project.badge || '',
+        [project.description].filter(Boolean)
+      )).join('')}
+    ` : ''}
+    ${education.length ? `
+      ${pHeading('Education')}
+      ${education.map((entry) => pEntry(
+        entry.degree,
+        entry.period,
+        entry.institution,
+        [entry.details, ...(Array.isArray(entry.highlights) ? entry.highlights : [])].filter(Boolean)
+      )).join('')}
+    ` : ''}
+    ${certifications.length ? `
+      ${pHeading('Certifications')}
+      ${certifications.map((entry) => pEntry(
+        entry.title,
+        entry.date,
+        entry.issuer,
+        []
+      )).join('')}
+    ` : ''}
+    ${awards.length ? `
+      ${pHeading('Awards')}
+      ${awards.map((entry) => pEntry(
+        entry.title,
+        entry.year,
+        entry.issuer,
+        [entry.description].filter(Boolean)
+      )).join('')}
+    ` : ''}
+    ${languageEntries.length ? `
+      ${pHeading('Languages')}
+      ${pEntry(languageEntries.join('  •  '), '', '', [])}
+    ` : ''}
+    <w:sectPr>
+      <w:pgSz w:w="11906" w:h="16838"/>
+      <w:pgMar w:top="850" w:right="850" w:bottom="850" w:left="850"/>
+    </w:sectPr>
+  </w:body>
+</w:document>`;
+
+  const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="xml" ContentType="application/xml"/>
+  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>`;
+  const relsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+</Relationships>`;
+  const wordRelsXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>`;
+
+  return buildZip([
+    { name: '[Content_Types].xml', data: contentTypesXml },
+    { name: '_rels/.rels', data: relsXml },
+    { name: 'word/_rels/document.xml.rels', data: wordRelsXml },
+    { name: 'word/document.xml', data: documentXml }
+  ]);
+}

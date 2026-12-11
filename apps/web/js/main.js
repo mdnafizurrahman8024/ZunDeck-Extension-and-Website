@@ -4,7 +4,7 @@ import { cloneDesignWithBlankData } from '../../../core/schema/profile-schema.js
 import { fetchLiveMotherShowcase, getMotherShowcaseFallback } from '../../../core/data/mother-showcase.js';
 import { renderPortfolioHtml } from '../../../core/engines/portfolio-engine.js';
 import { renderCvHtml } from '../../../core/engines/cv-engine.js';
-import { generateDocxBlob, buildZip } from '../../../core/exporters/docx-exporter.js';
+import { generateDocxBlob, generateResumeDocxBlob, buildZip } from '../../../core/exporters/docx-exporter.js';
 import { generateStaticPortfolioBundle } from '../../../core/deploy/github-deployer.js';
 import { printCv } from '../../../core/exporters/pdf-print-exporter.js';
 import { runAtsXRay } from '../../../core/engines/ats-xray.js';
@@ -1929,7 +1929,11 @@ function initBlueprintControls() {
 function exportCvDocx() {
   if (guardDemoExport()) return;
   const state = workspaceStore.getState();
-  const buf = generateDocxBlob(state.profile);
+  const template = getCvTemplateById(state.activeCvTemplateId);
+  const isResume = template.category === 'corporate' || template.category === 'tech';
+  const buf = isResume
+    ? generateResumeDocxBlob(state.profile)
+    : generateDocxBlob(state.profile);
   const blob = new Blob([buf], {
     type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
   });

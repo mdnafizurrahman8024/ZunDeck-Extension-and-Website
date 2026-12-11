@@ -1,13 +1,33 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { inflateRawSync } from 'node:zlib';
 import { CV_CATALOG, getCvTemplateById, getCvTemplatesByCategory } from '../core/templates/cv-catalog.js';
 import { renderCvHtml } from '../core/engines/cv-engine.js';
-import { generateDocxBlob } from '../core/exporters/docx-exporter.js';
+import { generateDocxBlob, generateResumeDocxBlob } from '../core/exporters/docx-exporter.js';
 import { generateQrSvg, generateQrMatrix } from '../core/utils/qr-generator.js';
 import { runAtsXRay } from '../core/engines/ats-xray.js';
 import { getCvProfiles, createCvProfile, syncCvToMaster, pullMasterToCv } from '../core/engines/cv-profile-manager.js';
 import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
+import { getCvTemplateSampleProfile } from '../core/data/cv-template-samples.js';
 import fallbackData from '../core/data/mother-fallback.json' with { type: 'json' };
+
+function readDocxDocumentXml(buffer) {
+  let offset = 0;
+  while (buffer.readUInt32LE(offset) === 0x04034b50) {
+    const method = buffer.readUInt16LE(offset + 8);
+    const compressedSize = buffer.readUInt32LE(offset + 18);
+    const nameLength = buffer.readUInt16LE(offset + 26);
+    const extraLength = buffer.readUInt16LE(offset + 28);
+    const dataStart = offset + 30 + nameLength + extraLength;
+    const name = buffer.toString('utf8', offset + 30, offset + 30 + nameLength);
+    if (name === 'word/document.xml') {
+      const compressedData = buffer.subarray(dataStart, dataStart + compressedSize);
+      return (method === 8 ? inflateRawSync(compressedData) : compressedData).toString('utf8');
+    }
+    offset = dataStart + compressedSize;
+  }
+  throw new Error('DOCX archive did not contain word/document.xml');
+}
 
 test('CV Catalog contains 30 distinct role templates across 3 categories', () => {
   assert.equal(CV_CATALOG.length, 30);
@@ -184,6 +204,32 @@ test('generateDocxBlob produces valid OpenXML ZIP archive with document.xml', ()
   const str = docxBuf.toString('latin1');
   assert.ok(str.includes('word/document.xml'));
   assert.ok(str.includes('[Content_Types].xml'));
+});
+
+test('generateResumeDocxBlob creates a concise, ATS-friendly professional document', () => {
+  const sample = getCvTemplateSampleProfile('corporate');
+  const profile = {
+    ...sample,
+    identity: { ...sample.identity, fullName: '<Jordan & Taylor>' }
+  };
+  const resumeXml = readDocxDocumentXml(generateResumeDocxBlob(profile));
+
+  for (const section of [
+    'Professional Summary',
+    'Key Skills',
+    'Professional Experience',
+    'Selected Projects',
+    'Education',
+    'Certifications',
+    'Languages'
+  ]) {
+    assert.ok(resumeXml.includes(section), `Resume must include ${section}`);
+  }
+  assert.ok(resumeXml.includes('reduced average case turnaround by 18%'));
+  assert.ok(resumeXml.includes('Project planning'));
+  assert.ok(resumeXml.includes('&lt;Jordan &amp; Taylor&gt;'));
+  assert.ok(!resumeXml.includes('Academic References'));
+  assert.ok(!resumeXml.includes('Publications &amp; Protocols'));
 });
 
 test('generateQrSvg creates a valid vector SVG QR code', () => {
