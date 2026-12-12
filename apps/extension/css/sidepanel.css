@@ -631,6 +631,15 @@ body {
 .rich-text-toolbar button { cursor: pointer; }
 .rich-text-toolbar input[type="color"] { width: 18px; height: 18px; padding: 0; border: 0; background: transparent; }
 .rich-text-toolbar select { border: 0; background: transparent; color: inherit; font: inherit; }
+.rich-text-toolbar [data-rich-size] { width: 68px; min-height: 24px; border: 1px solid var(--border-subtle); border-radius: 4px; padding: 2px 4px; background: var(--bg-surface); color: var(--text-main); font: inherit; }
+.rich-text-toolbar [data-rich-size-custom] { width: 72px; min-height: 24px; border: 1px solid var(--border-subtle); border-radius: 4px; padding: 2px 4px; background: var(--bg-surface); color: var(--text-main); font: inherit; }
+.rich-color-menu { position: relative; }
+.rich-color-menu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; min-height: 25px; padding: 3px 8px; border: 1px solid var(--border-subtle); border-radius: 4px; background: var(--bg-surface); color: var(--text-main); font-size: 0.72rem; }
+.rich-color-menu > summary::-webkit-details-marker { display: none; }
+.rich-color-palette { position: absolute; z-index: 20; top: calc(100% + 4px); left: 0; display: none; grid-template-columns: repeat(6, 22px); gap: 4px; width: max-content; padding: 8px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-surface); box-shadow: 0 6px 18px #0f172a2b; }
+.rich-color-menu[open] .rich-color-palette { display: grid; }
+.rich-color-palette button { width: 22px; height: 22px; min-height: 22px; padding: 0; border: 1px solid #64748b66; border-radius: 4px; cursor: pointer; }
+.rich-color-palette button:hover { outline: 2px solid var(--primary, #0d9488); outline-offset: 1px; }
 .rich-text-rule { display: block; width: 100%; margin: 0.8em 0; border: 0; border-top: 1px solid currentColor; }
 .rich-text-rule-double { border-top: 3px double currentColor; }
 .rich-text-rule-thick { border-top: 3px solid currentColor; }

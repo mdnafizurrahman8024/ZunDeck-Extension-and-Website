@@ -509,6 +509,14 @@ test('Rich text formatting stays escaped and renders in CV, portfolio, SOP and D
   assert.ok(sopXml.includes('<w:sz w:val="34"/>'), sopXml.slice(sopXml.indexOf('Sincerely') - 130, sopXml.indexOf('Sincerely') + 80));
   assert.ok(sopXml.includes('Nafiz'));
   assert.ok(sopXml.includes('<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"'));
+  const asymmetricMargins = { top: 0.5, right: 1, bottom: 0.5, left: 1 };
+  const marginHtml = renderLetterHtml({ marginsInches: asymmetricMargins });
+  assert.ok(marginHtml.includes('@page {') && marginHtml.includes('margin: 0.5in 1in 0.5in 1in;'));
+  assert.ok(marginHtml.includes('padding: 48px 96px 48px 96px;'));
+  const marginXml = readDocxDocumentXml(exportLetterDocx({ marginsInches: asymmetricMargins }));
+  assert.ok(marginXml.includes('<w:pgMar w:top="720" w:right="1440" w:bottom="720" w:left="1440"'));
+  assert.ok(renderRichTextHtml('[format:s=72]Custom size[/format]').includes('font-size:72pt'));
+  assert.ok(renderRichTextDocx('[format:s=72]Custom size[/format]').includes('<w:sz w:val="144"/>'));
 });
 
 test('generateQrSvg creates a valid vector SVG QR code', () => {

@@ -20,7 +20,7 @@ function splitRichText(input) {
       const colorTag = tags.find((tag) => /^c=#[0-9a-fA-F]{6}$/.test(tag));
       const sizeTag = tags.find((tag) => /^s=\d{1,2}$/.test(tag));
       if (colorTag) style.color = colorTag.slice(3).toUpperCase();
-      if (sizeTag) style.size = Math.max(8, Math.min(48, Number(sizeTag.slice(2))));
+      if (sizeTag) style.size = Math.max(6, Math.min(96, Number(sizeTag.slice(2))));
     } else if (token.startsWith('**')) {
       text = token.slice(2, -2);
       style.bold = true;
@@ -37,7 +37,7 @@ function splitRichText(input) {
     } else if (token.startsWith('[size=')) {
       const parsedSize = Number(token.match(/^\[size=(\d{1,2})\]/)?.[1]);
       text = token.replace(/^\[size=\d{1,2}\]/, '').slice(0, -7);
-      style.size = Math.max(8, Math.min(48, parsedSize || 12));
+      style.size = Math.max(6, Math.min(96, parsedSize || 12));
     }
     parts.push({ text, style });
     cursor = match.index + token.length;
@@ -132,7 +132,7 @@ function richNodeToMarkup(node, inherited = {}) {
   const size = String(rawSize || '').match(/([\d.]+)\s*(pt|px)?/i);
   if (size) {
     const parsed = Number(size[1]) * (size[2]?.toLowerCase() === 'px' ? 0.75 : 1);
-    if (Number.isFinite(parsed)) next.size = Math.max(8, Math.min(48, Math.round(parsed)));
+    if (Number.isFinite(parsed)) next.size = Math.max(6, Math.min(96, Math.round(parsed)));
   }
   let content = Array.from(node.childNodes || []).map((child) => richNodeToMarkup(child, next)).join('');
   if (['div', 'p', 'li'].includes(tag) && content && !content.endsWith('\n\n')) content += '\n\n';
@@ -189,9 +189,10 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
     }
   };
   const setActive = (editor) => {
+    const previousEditor = activeEditor;
     activeEditor = editor;
     const selection = doc.getSelection?.();
-    if (selection?.rangeCount && editor.contains(selection.anchorNode)) {
+    if (previousEditor !== editor && selection?.rangeCount && editor.contains(selection.anchorNode)) {
       savedRange = selection.getRangeAt(0).cloneRange();
       savedRangeEditor = editor;
     } else if (savedRangeEditor !== editor) {
@@ -209,19 +210,24 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
   };
   const formatSelection = (kind, value = '') => {
     if (!activeEditor?.isConnected || activeEditor.contentEditable !== 'true') return;
-    activeEditor.focus();
+    const editor = activeEditor;
     const selection = doc.getSelection?.();
-    let range = savedRangeEditor === activeEditor && savedRange?.startContainer?.isConnected
+    const storedRange = savedRangeEditor === editor && savedRange?.startContainer?.isConnected
       ? savedRange
-      : selection?.rangeCount && activeEditor.contains(selection.anchorNode) ? selection.getRangeAt(0) : null;
-    if (!range || !activeEditor.contains(range.startContainer)) return;
-    range = range.cloneRange();
+      : selection?.rangeCount && editor.contains(selection.anchorNode) ? selection.getRangeAt(0) : null;
+    if (!storedRange || !editor.contains(storedRange.startContainer)) return;
+    const range = storedRange.cloneRange();
+    editor.focus();
+    if (selection) {
+      selection.removeAllRanges();
+      selection.addRange(range);
+    }
     const wrapper = kind === 'bold' ? doc.createElement('strong')
       : kind === 'italic' ? doc.createElement('em')
         : kind === 'underline' ? doc.createElement('u')
           : doc.createElement('span');
     if (kind === 'color') wrapper.style.color = value;
-    if (kind === 'size') wrapper.style.fontSize = `${Math.max(8, Math.min(48, Number(value) || 12))}pt`;
+    if (kind === 'size') wrapper.style.fontSize = `${Math.max(6, Math.min(96, Number(value) || 12))}pt`;
     const content = range.collapsed ? doc.createTextNode('\u200b') : range.extractContents();
     wrapper.appendChild(content);
     range.insertNode(wrapper);
@@ -233,7 +239,7 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
       selection.addRange(nextRange);
     }
     savedRange = nextRange.cloneRange();
-    syncEditor(activeEditor);
+    syncEditor(editor);
   };
 
   const listeners = [];
@@ -286,17 +292,84 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
   });
   listen(doc, 'selectionchange', keepRange);
   const toolbars = Array.from(root.querySelectorAll('[data-rich-toolbar]'));
+  const standardColors = [
+    ['#000000', 'Black'], ['#434343', 'Dark gray'], ['#808080', 'Gray'], ['#FFFFFF', 'White'],
+    ['#C00000', 'Dark red'], ['#FF0000', 'Red'], ['#ED7D31', 'Orange'], ['#FFC000', 'Gold'],
+    ['#70AD47', 'Green'], ['#00B0F0', 'Cyan'], ['#0070C0', 'Blue'], ['#7030A0', 'Purple']
+  ];
+  const standardSizes = [8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72];
   toolbars.forEach((toolbar) => {
+    toolbar.querySelectorAll('select[data-rich-size]').forEach((select) => {
+      const sizeLabel = select.closest('label');
+      const labelText = sizeLabel && Array.from(sizeLabel.childNodes).find((node) => node.nodeType === 3 && node.nodeValue.trim());
+      if (labelText) labelText.nodeValue = 'Font size ';
+      const selectedSize = select.value || '12';
+      select.replaceChildren(...standardSizes.map((size) => {
+        const option = doc.createElement('option');
+        option.value = String(size);
+        option.textContent = String(size);
+        return option;
+      }));
+      select.value = standardSizes.includes(Number(selectedSize)) ? selectedSize : '12';
+      if (!select.parentElement.querySelector('[data-rich-size-custom]')) {
+        const customSize = doc.createElement('input');
+        customSize.type = 'number';
+        customSize.min = '6';
+        customSize.max = '96';
+        customSize.step = '1';
+        customSize.placeholder = 'Custom';
+        customSize.setAttribute('aria-label', 'Custom font size in points');
+        customSize.dataset.richSizeCustom = 'true';
+        select.after(customSize);
+      }
+    });
+    toolbar.querySelectorAll('input[data-rich-color]').forEach((input) => {
+      const label = input.closest('label');
+      if (!label || toolbar.querySelector('.rich-color-menu')) return;
+      const textNode = Array.from(label.childNodes).find((node) => node.nodeType === 3 && node.nodeValue.trim());
+      if (textNode) textNode.nodeValue = 'Custom ';
+      const details = doc.createElement('details');
+      details.className = 'rich-color-menu';
+      const summary = doc.createElement('summary');
+      summary.textContent = 'Color';
+      details.appendChild(summary);
+      const palette = doc.createElement('div');
+      palette.className = 'rich-color-palette';
+      palette.setAttribute('role', 'group');
+      palette.setAttribute('aria-label', 'Standard text colors');
+      standardColors.forEach(([color, name]) => {
+        const swatch = doc.createElement('button');
+        swatch.type = 'button';
+        swatch.dataset.richColorValue = color;
+        swatch.title = name;
+        swatch.setAttribute('aria-label', name);
+        swatch.style.backgroundColor = color;
+        palette.appendChild(swatch);
+      });
+      details.appendChild(palette);
+      label.before(details);
+    });
     toolbar.querySelectorAll('[data-rich-format]').forEach((button) => {
       listen(button, 'mousedown', (event) => event.preventDefault());
       listen(button, 'click', () => formatSelection(button.dataset.richFormat));
     });
     toolbar.querySelectorAll('[data-rich-color]').forEach((input) => listen(input, 'change', () => formatSelection('color', input.value)));
-    toolbar.querySelectorAll('[data-rich-color], [data-rich-size]').forEach((control) => {
+    toolbar.querySelectorAll('[data-rich-color-value]').forEach((button) => {
+      listen(button, 'mousedown', (event) => event.preventDefault());
+      listen(button, 'click', () => {
+        formatSelection('color', button.dataset.richColorValue);
+        button.closest('details')?.removeAttribute('open');
+      });
+    });
+    toolbar.querySelectorAll('[data-rich-color], [data-rich-size], [data-rich-size-custom]').forEach((control) => {
       listen(control, 'pointerdown', keepRange);
       listen(control, 'mousedown', keepRange);
     });
     toolbar.querySelectorAll('[data-rich-size]').forEach((select) => listen(select, 'change', () => formatSelection('size', select.value)));
+    toolbar.querySelectorAll('[data-rich-size-custom]').forEach((input) => listen(input, 'change', () => {
+      const size = Number(input.value);
+      if (Number.isFinite(size) && size >= 6 && size <= 96) formatSelection('size', size);
+    }));
   });
 
   return () => {

@@ -568,8 +568,22 @@
                   </select> pt</label>
                 </div>
                 <div class="rich-toolbar-layout" role="group" aria-label="Page layout">
-                  <label title="Overall document text size">Page text <input id="letter-style-scale" type="range" min="80" max="130" step="1" value="100"><output id="letter-style-scale-value">100%</output></label>
-                  <label title="Printed page margins">Margin <input id="letter-style-margin" type="range" min="10" max="25" step="1" value="16"><output id="letter-style-margin-value">16 mm</output></label>
+                  <div class="rich-margin-controls">
+                    <label for="letter-margin-preset">Margin</label>
+                    <select id="letter-margin-preset" aria-label="Page margin preset">
+                      <option value="normal">Normal · 1″</option>
+                      <option value="narrow">Narrow · 0.5″</option>
+                      <option value="moderate">Moderate · 0.75″ sides</option>
+                      <option value="wide">Wide · 2″ sides</option>
+                      <option value="custom">Custom…</option>
+                    </select>
+                    <div class="rich-margin-custom" id="letter-custom-margins" hidden>
+                      <label>Top <input type="number" min="0" max="3" step="0.01" value="1" id="letter-margin-top"> ″</label>
+                      <label>Bottom <input type="number" min="0" max="3" step="0.01" value="1" id="letter-margin-bottom"> ″</label>
+                      <label>Left <input type="number" min="0" max="3" step="0.01" value="1" id="letter-margin-left"> ″</label>
+                      <label>Right <input type="number" min="0" max="3" step="0.01" value="1" id="letter-margin-right"> ″</label>
+                    </div>
+                  </div>
                 </div>
               </div>
               <textarea id="letter-input-body" class="sheet-body-textarea" placeholder="Your document content appears here. You can edit directly or use Smart Assemble Draft..."></textarea>

@@ -138,10 +138,12 @@ describe('Part-11 End-to-End Bug Hunt & Quality Overhaul Verification', () => {
     const richTextUtility = fs.readFileSync(path.join(ROOT_DIR, 'core/utils/rich-text.js'), 'utf8');
     assert.ok(richTextUtility.includes('data-rich-editable') && richTextUtility.includes('contentEditable = editable ?'), 'Mounts a WYSIWYG editor rather than inserting visible markup tokens');
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/index.html'), 'utf8');
-    assert.ok(indexHtml.includes('letter-style-scale') && indexHtml.includes('letter-style-margin'), 'Contains SOP size and margin controls');
+    assert.ok(indexHtml.includes('letter-margin-preset') && indexHtml.includes('letter-margin-top') && indexHtml.includes('letter-margin-right'), 'Contains Word-style margin presets and per-side custom controls');
+    assert.ok(!indexHtml.includes('letter-style-scale') && !indexHtml.includes('Page text'), 'Uses font size controls instead of nonstandard page scaling');
     assert.ok(indexHtml.includes('rich-toolbar-formatting') && indexHtml.includes('rich-toolbar-layout'), 'Separates selected-text formatting from page layout controls');
     assert.ok(indexHtml.indexOf('<option>8</option>') < indexHtml.indexOf('<option>9</option>') && indexHtml.indexOf('<option>9</option>') < indexHtml.indexOf('<option>10</option>'), 'Lists font sizes in ascending order');
-    assert.ok(richTextUtility.includes('savedRangeEditor === activeEditor') && richTextUtility.includes("listen(doc, 'selectionchange', keepRange)"), 'Preserves the selected range when color and size controls take focus');
+    assert.ok(richTextUtility.includes('savedRangeEditor === editor') && richTextUtility.includes("listen(doc, 'selectionchange', keepRange)"), 'Preserves the selected range when color and size controls take focus');
+    assert.ok(richTextUtility.includes('rich-color-palette') && richTextUtility.includes('const standardSizes = [8, 9, 10, 11, 12') && richTextUtility.includes('data-rich-size-custom'), 'Provides standard color swatches and a custom size field');
     assert.ok(richTextUtility.includes("'---': 'single'") && richTextUtility.includes("'===': 'double'") && richTextUtility.includes("'___': 'thick'") && richTextUtility.includes("'***': 'dotted'"), 'Autoformats Word-style horizontal rules on Enter');
     assert.ok(indexHtml.includes('cv-style-qr-size') && indexHtml.includes('cv-style-photo-side') && indexHtml.includes('cv-style-qr-side'), 'Contains CV image and QR size and position controls');
   });

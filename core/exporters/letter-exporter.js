@@ -2,6 +2,19 @@ import { buildZip, xmlEscape } from './docx-exporter.js';
 import { renderRichTextHtml } from '../utils/rich-text.js';
 import { renderRichTextDocx } from '../utils/rich-text.js';
 
+function normalizeLetterMargins(letterData = {}) {
+  const source = letterData.marginsInches || letterData.margins;
+  if (source && typeof source === 'object') {
+    return Object.fromEntries(['top', 'right', 'bottom', 'left'].map((side) => {
+      const value = Number(source[side]);
+      return [side, Math.max(0, Math.min(3, Number.isFinite(value) ? value : 1))];
+    }));
+  }
+  const legacyMm = Math.max(10, Math.min(25, Number(letterData.marginMm) || 16));
+  const inches = legacyMm / 25.4;
+  return { top: inches, right: inches, bottom: inches, left: inches };
+}
+
 function escapeHtml(str) {
   if (!str) return '';
   return String(str)
@@ -23,10 +36,13 @@ export function renderLetterHtml(letterData = {}) {
     showLetterhead = true,
     modeId = 'sop',
     fontScale = 100,
-    marginMm = 16
+    marginMm = 16,
+    marginsInches
   } = letterData;
   const normalizedFontScale = Math.max(0.8, Math.min(1.3, (Number(fontScale) || 100) / 100));
-  const normalizedMarginMm = Math.max(10, Math.min(25, Number(marginMm) || 16));
+  const margins = normalizeLetterMargins({ marginsInches, marginMm });
+  const pageMarginCss = `${margins.top}in ${margins.right}in ${margins.bottom}in ${margins.left}in`;
+  const pagePaddingCss = `${margins.top * 96}px ${margins.right * 96}px ${margins.bottom * 96}px ${margins.left * 96}px`;
 
   const senderName = escapeHtml(sender.name || 'Md. Nafizur Rahman');
   const senderRole = escapeHtml(sender.role || 'Doctor of Veterinary Medicine (DVM)');
@@ -104,7 +120,7 @@ export function renderLetterHtml(letterData = {}) {
       border: 1px solid var(--color-border);
       border-radius: 6px;
       box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.08);
-      padding: calc(56px * var(--letter-font-scale)) calc(64px * var(--letter-font-scale));
+      padding: ${pagePaddingCss};
       position: relative;
     }
 
@@ -226,7 +242,7 @@ export function renderLetterHtml(letterData = {}) {
     @media print {
       @page {
         size: A4;
-        margin: ${normalizedMarginMm}mm;
+        margin: ${pageMarginCss};
       }
       body {
         background: #ffffff;
@@ -311,8 +327,8 @@ export function exportLetterDocx(letterData = {}) {
   const senderEmail = xmlEscape(sender.email || '');
   const senderLocation = xmlEscape(sender.location || '');
   const fontScale = Math.max(0.8, Math.min(1.3, (Number(letterData.fontScale) || 100) / 100));
-  const marginMm = Math.max(10, Math.min(25, Number(letterData.marginMm) || 16));
-  const pageMargin = Math.round(marginMm * 56.7);
+  const margins = normalizeLetterMargins(letterData);
+  const pageMargins = Object.fromEntries(Object.entries(margins).map(([side, inches]) => [side, Math.round(inches * 1440)]));
 
   const pXmlNodes = [];
 
@@ -417,7 +433,7 @@ export function exportLetterDocx(letterData = {}) {
     ${pXmlNodes.join('\n')}
     <w:sectPr>
       <w:pgSz w:w="11906" w:h="16838"/>
-      <w:pgMar w:top="${pageMargin}" w:right="${pageMargin}" w:bottom="${pageMargin}" w:left="${pageMargin}" w:header="720" w:footer="720"/>
+      <w:pgMar w:top="${pageMargins.top}" w:right="${pageMargins.right}" w:bottom="${pageMargins.bottom}" w:left="${pageMargins.left}" w:header="720" w:footer="720"/>
     </w:sectPr>
   </w:body>
 </w:document>`;

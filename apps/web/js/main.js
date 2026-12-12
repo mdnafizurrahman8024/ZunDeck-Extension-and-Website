@@ -235,10 +235,12 @@ const dom = {
   letterInputSubject: document.getElementById('letter-input-subject'),
   letterInputBody: document.getElementById('letter-input-body'),
   letterSheetPaper: document.getElementById('letter-sheet-paper'),
-  letterStyleScale: document.getElementById('letter-style-scale'),
-  letterStyleScaleValue: document.getElementById('letter-style-scale-value'),
-  letterStyleMargin: document.getElementById('letter-style-margin'),
-  letterStyleMarginValue: document.getElementById('letter-style-margin-value'),
+  letterMarginPreset: document.getElementById('letter-margin-preset'),
+  letterCustomMargins: document.getElementById('letter-custom-margins'),
+  letterMarginTop: document.getElementById('letter-margin-top'),
+  letterMarginBottom: document.getElementById('letter-margin-bottom'),
+  letterMarginLeft: document.getElementById('letter-margin-left'),
+  letterMarginRight: document.getElementById('letter-margin-right'),
   letterInputSignoff: document.getElementById('letter-input-signoff'),
   aiChips: document.querySelectorAll('.btn-ai-chip'),
 
@@ -253,6 +255,13 @@ const dom = {
   verifyMentionsList: document.getElementById('verify-mentions-list'),
   verifyWarningsList: document.getElementById('verify-warnings-list'),
   verifyPlaceholdersList: document.getElementById('verify-placeholders-list')
+};
+
+const LETTER_MARGIN_PRESETS = {
+  normal: { top: 1, right: 1, bottom: 1, left: 1 },
+  narrow: { top: 0.5, right: 0.5, bottom: 0.5, left: 0.5 },
+  moderate: { top: 1, right: 0.75, bottom: 1, left: 0.75 },
+  wide: { top: 1, right: 2, bottom: 1, left: 2 }
 };
 
 function renderCategoryTabs() {
@@ -1184,6 +1193,45 @@ function renderDraftsList() {
   });
 }
 
+function getLetterMarginsInches() {
+  const fields = {
+    top: dom.letterMarginTop,
+    right: dom.letterMarginRight,
+    bottom: dom.letterMarginBottom,
+    left: dom.letterMarginLeft
+  };
+  return Object.fromEntries(Object.entries(fields).map(([side, input]) => {
+    const value = Number(input?.value);
+    return [side, Math.max(0, Math.min(3, Number.isFinite(value) ? value : 1))];
+  }));
+}
+
+function setLetterMarginsInches(inputMargins = {}) {
+  const margins = Object.fromEntries(['top', 'right', 'bottom', 'left'].map((side) => {
+    const value = Number(inputMargins[side]);
+    return [side, Math.max(0, Math.min(3, Number.isFinite(value) ? value : 1))];
+  }));
+  for (const side of ['top', 'right', 'bottom', 'left']) {
+    dom[`letterMargin${side[0].toUpperCase()}${side.slice(1)}`].value = String(margins[side]);
+  }
+  const preset = Object.entries(LETTER_MARGIN_PRESETS).find(([, values]) =>
+    Object.keys(values).every((side) => Math.abs(values[side] - margins[side]) < 0.005)
+  )?.[0] || 'custom';
+  dom.letterMarginPreset.value = preset;
+  dom.letterCustomMargins.hidden = preset !== 'custom';
+  updateLetterLayoutPreview();
+}
+
+function updateLetterLayoutPreview() {
+  const margins = getLetterMarginsInches();
+  const cssMargins = `${margins.top * 96}px ${margins.right * 96}px ${margins.bottom * 96}px ${margins.left * 96}px`;
+  const editor = dom.letterInputBody?.nextElementSibling?.matches?.('[data-rich-editable]')
+    ? dom.letterInputBody.nextElementSibling
+    : null;
+  if (editor) editor.style.fontSize = '0.92rem';
+  if (dom.letterSheetPaper) dom.letterSheetPaper.style.padding = cssMargins;
+}
+
 function loadSelectedDraft(id) {
   const drafts = loadDrafts();
   const draft = drafts.find((d) => d.id === id);
@@ -1207,12 +1255,14 @@ function loadSelectedDraft(id) {
   syncRichTextEditorFromSource(dom.letterInputBody);
   dom.letterInputSignoff.value = draft.signoff || '';
   syncRichTextEditorFromSource(dom.letterInputSignoff);
-  dom.letterStyleScale.value = String(draft.style?.fontScale || 100);
-  dom.letterStyleMargin.value = String(draft.style?.marginMm || 16);
-  dom.letterStyleScaleValue.value = `${dom.letterStyleScale.value}%`;
-  dom.letterStyleMarginValue.value = `${dom.letterStyleMargin.value} mm`;
-  dom.letterStyleScale.dispatchEvent(new Event('input'));
-  dom.letterStyleMargin.dispatchEvent(new Event('input'));
+  const legacyMarginInches = (Number(draft.style?.marginMm) || 25.4) / 25.4;
+  const savedMargins = draft.style?.marginsInches || {
+    top: legacyMarginInches,
+    right: legacyMarginInches,
+    bottom: legacyMarginInches,
+    left: legacyMarginInches
+  };
+  setLetterMarginsInches(savedMargins);
 
   updateLetterStats();
   renderDraftsList();
@@ -1233,7 +1283,9 @@ function handleSaveDraft() {
   draft.subject = dom.letterInputSubject.value.trim();
   draft.content = dom.letterInputBody.value;
   draft.signoff = dom.letterInputSignoff.value;
-  draft.style = { fontScale: Number(dom.letterStyleScale.value), marginMm: Number(dom.letterStyleMargin.value) };
+  const marginsInches = getLetterMarginsInches();
+  const averageMarginMm = Object.values(marginsInches).reduce((sum, value) => sum + value, 0) / 4 * 25.4;
+  draft.style = { fontScale: 100, marginMm: averageMarginMm, marginsInches };
 
   if (activeLetterDraftId) draft.id = activeLetterDraftId;
 
@@ -1266,8 +1318,8 @@ function getLetterExportData() {
     subject: dom.letterInputSubject.value.trim(),
     paragraphs: dom.letterInputBody.value.split('\n\n').filter(Boolean),
     signoff: dom.letterInputSignoff.value.trim(),
-    fontScale: Number(dom.letterStyleScale.value),
-    marginMm: Number(dom.letterStyleMargin.value),
+    fontScale: 100,
+    marginsInches: getLetterMarginsInches(),
     showLetterhead: includeLetterhead,
     modeId: activeLetterModeId
   };
@@ -2323,8 +2375,22 @@ function initEventListeners() {
   dom.btnAssembleDraft.addEventListener('click', assembleCurrentLetterDraft);
 
   dom.letterInputBody.addEventListener('input', updateLetterStats);
-  dom.letterStyleScale.addEventListener('input', () => { dom.letterStyleScaleValue.value = `${dom.letterStyleScale.value}%`; });
-  dom.letterStyleMargin.addEventListener('input', () => { dom.letterStyleMarginValue.value = `${dom.letterStyleMargin.value} mm`; });
+  dom.letterMarginPreset.addEventListener('change', () => {
+    const preset = dom.letterMarginPreset.value;
+    if (preset === 'custom') {
+      dom.letterCustomMargins.hidden = false;
+      updateLetterLayoutPreview();
+      return;
+    }
+    setLetterMarginsInches(LETTER_MARGIN_PRESETS[preset] || LETTER_MARGIN_PRESETS.normal);
+  });
+  [dom.letterMarginTop, dom.letterMarginRight, dom.letterMarginBottom, dom.letterMarginLeft].forEach((input) => {
+    input.addEventListener('input', () => {
+      dom.letterMarginPreset.value = 'custom';
+      dom.letterCustomMargins.hidden = false;
+      updateLetterLayoutPreview();
+    });
+  });
   dom.letterInputSubject.addEventListener('input', () => {
     dom.letterSaveIndicator.innerHTML = '<i class="fa-solid fa-pen"></i> Editing...';
   });
@@ -2459,17 +2525,6 @@ function initEventListeners() {
 
 function initRichTextToolbars() {
   mountRichTextEditors(dom.letterSheetPaper, { editable: true });
-  const updateLetterLayoutPreview = () => {
-    const scale = Math.max(0.8, Math.min(1.3, (Number(dom.letterStyleScale?.value) || 100) / 100));
-    const marginPx = Math.max(10, Math.min(25, Number(dom.letterStyleMargin?.value) || 16)) * 3.7795;
-    const editor = dom.letterInputBody?.nextElementSibling?.matches?.('[data-rich-editable]')
-      ? dom.letterInputBody.nextElementSibling
-      : null;
-    if (editor) editor.style.fontSize = `${0.92 * scale}rem`;
-    if (dom.letterSheetPaper) dom.letterSheetPaper.style.padding = `${marginPx}px`;
-  };
-  dom.letterStyleScale?.addEventListener('input', updateLetterLayoutPreview);
-  dom.letterStyleMargin?.addEventListener('input', updateLetterLayoutPreview);
   updateLetterLayoutPreview();
 }
 
