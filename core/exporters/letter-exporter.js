@@ -287,7 +287,7 @@ export function renderLetterHtml(letterData = {}) {
     </div>
 
     <div class="letter-signoff">
-      ${escapeHtml(signoff)}
+      ${renderRichTextHtml(signoff).replace(/\n/g, '<br>')}
     </div>
   </div>
 </body>

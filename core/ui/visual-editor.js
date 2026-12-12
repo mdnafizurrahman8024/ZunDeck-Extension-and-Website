@@ -18,6 +18,7 @@ import { renderMediaManagerHtml, MediaManagerController } from './media-manager.
 import { renderDocsManagerHtml, DocsManagerController } from './docs-manager.js';
 import { setupDragAndDrop, moveItemUp, moveItemDown, moveItem } from './drag-reorder.js';
 import { getCvProfiles } from '../engines/cv-profile-manager.js';
+import { mountRichTextEditors } from '../utils/rich-text.js';
 
 const DEFAULT_SECTION_ORDER = [
   'about', 'education', 'updates', 'research', 'projects', 'skills',
@@ -249,6 +250,7 @@ export class VisualEditorController {
     this._dndDestroyers = [];
     this.container.innerHTML = this.generateEditorHtml();
     this.bindEvents();
+    mountRichTextEditors(this.container, { editable: !this.isDemoMode });
   }
 
   generateEditorHtml() {
@@ -292,7 +294,7 @@ export class VisualEditorController {
         </div>
 
         <div class="rich-text-toolbar ve-rich-text-toolbar" role="toolbar" aria-label="Document text formatting" data-rich-toolbar>
-          <span>Selected text:</span>
+          <span>Format selected text:</span>
           <button type="button" data-rich-format="bold" title="Bold"><strong>B</strong></button>
           <button type="button" data-rich-format="italic" title="Italic"><em>I</em></button>
           <button type="button" data-rich-format="underline" title="Underline"><u>U</u></button>
@@ -1583,52 +1585,6 @@ export class VisualEditorController {
 
   bindEvents() {
     if (!this.container) return;
-
-    if (typeof this.container.addEventListener === 'function') {
-      let richTarget = null;
-      let richSelection = { start: 0, end: 0 };
-      this.container.addEventListener('focusin', (event) => {
-      if (event.target instanceof HTMLTextAreaElement) {
-        richTarget = event.target;
-        richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-      }
-      });
-      this.container.addEventListener('select', (event) => {
-      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-      }, true);
-      this.container.addEventListener('keyup', (event) => {
-      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-      }, true);
-      this.container.addEventListener('mouseup', (event) => {
-      if (event.target === richTarget) richSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-      }, true);
-      const applyRichMarkup = (open, close) => {
-      if (!richTarget?.isConnected || !this.container.contains(richTarget)) return;
-      const start = Math.min(richSelection.start, richTarget.value.length);
-      const end = Math.min(richSelection.end, richTarget.value.length);
-      const selected = richTarget.value.slice(start, end);
-      richTarget.setRangeText(`${open}${selected}${close}`, start, end, 'select');
-      const cursor = start + open.length + selected.length + (selected ? close.length : 0);
-      richTarget.setSelectionRange(cursor, cursor);
-      richSelection = { start: cursor, end: cursor };
-      richTarget.dispatchEvent(new Event('input', { bubbles: true }));
-      richTarget.focus();
-      };
-      this.container.querySelectorAll('[data-rich-format]').forEach((button) => {
-      button.addEventListener('mousedown', (event) => event.preventDefault());
-      button.addEventListener('click', () => {
-        const pairs = { bold: ['**', '**'], italic: ['*', '*'], underline: ['__', '__'] };
-        const pair = pairs[button.dataset.richFormat];
-        if (pair) applyRichMarkup(...pair);
-      });
-      });
-      this.container.querySelectorAll('[data-rich-color]').forEach((input) => {
-      input.addEventListener('change', () => applyRichMarkup(`[color=${input.value}]`, '[/color]'));
-      });
-      this.container.querySelectorAll('[data-rich-size]').forEach((select) => {
-      select.addEventListener('change', () => applyRichMarkup(`[size=${select.value}]`, '[/size]'));
-      });
-    }
 
     this.container.querySelector('#btn-ve-back')?.addEventListener('click', () => {
       this.onBack?.();

@@ -135,6 +135,8 @@ describe('Part-11 End-to-End Bug Hunt & Quality Overhaul Verification', () => {
     assert.ok(html.includes('ve-portfolio-avatar-size'), 'Contains portfolio image sizing control');
     const editorMarkup = editor.generateEditorHtml();
     assert.ok(editorMarkup.includes('data-rich-format="bold"') && editorMarkup.includes('data-rich-format="underline"'), 'Contains rich text formatting toolbar');
+    const richTextUtility = fs.readFileSync(path.join(ROOT_DIR, 'core/utils/rich-text.js'), 'utf8');
+    assert.ok(richTextUtility.includes('data-rich-editable') && richTextUtility.includes('contentEditable = editable ?'), 'Mounts a WYSIWYG editor rather than inserting visible markup tokens');
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/index.html'), 'utf8');
     assert.ok(indexHtml.includes('letter-style-scale') && indexHtml.includes('letter-style-margin'), 'Contains SOP size and margin controls');
     assert.ok(indexHtml.includes('cv-style-qr-size') && indexHtml.includes('cv-style-photo-side') && indexHtml.includes('cv-style-qr-side'), 'Contains CV image and QR size and position controls');

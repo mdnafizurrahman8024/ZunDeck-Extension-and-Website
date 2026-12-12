@@ -8,7 +8,7 @@ import { exportLetterDocx, renderLetterHtml } from '../core/exporters/letter-exp
 import { LivePreviewController } from '../core/ui/live-preview.js';
 import { generateDocxBlob, generateResumeDocxBlob } from '../core/exporters/docx-exporter.js';
 import { generateQrSvg, generateQrMatrix, QR_MAX_BYTES } from '../core/utils/qr-generator.js';
-import { renderRichTextHtml, renderRichTextDocx } from '../core/utils/rich-text.js';
+import { renderRichTextHtml, renderRichTextDocx, richTextEditorValue, richTextPlainText } from '../core/utils/rich-text.js';
 import { runAtsXRay } from '../core/engines/ats-xray.js';
 import { getCvProfiles, createCvProfile, syncCvToMaster, pullMasterToCv } from '../core/engines/cv-profile-manager.js';
 import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
@@ -414,7 +414,7 @@ test('generateResumeDocxBlob creates a concise, ATS-friendly professional docume
   const profile = {
     ...sample,
     identity: { ...sample.identity, fullName: '<Jordan & Taylor>' },
-    research: [{ title: 'Companion animal AMR stewardship', period: 'Aug 2026–Present', role: 'Principal Investigator', summary: '**Bold finding**, *scientific term*, __emphasis__, [color=#0D9488]highlight[/color], [size=16]large[/size]' }],
+    research: [{ title: 'Companion animal AMR stewardship', period: 'Aug 2026–Present', role: 'Principal Investigator', summary: '**Bold finding**, *scientific term*, __emphasis__, [color=#0D9488]highlight[/color], [size=16]large[/size], [format:b,i,u,c=#0D9488,s=16]Combined format[/format]' }],
     publications: [{ title: 'Veterinary antimicrobial stewardship', year: 2026, journal: 'Example Journal' }],
     displayConfig: { cvStyle: { fontScale: 110, marginMm: 20 } }
   };
@@ -457,11 +457,29 @@ test('Rich text formatting stays escaped and renders in CV, portfolio, SOP and D
   assert.ok(docx.includes('<w:b/>') && docx.includes('<w:i/>') && docx.includes('<w:u w:val="single"/>'));
   assert.ok(docx.includes('<w:color w:val="AABBCC"/>') && docx.includes('<w:sz w:val="36"/>'));
 
-  const cvProfile = { ...fallbackData, education: [{ ...fallbackData.education[0], details: '**CV detail**' }] };
+  const editorMarkup = richTextEditorValue({
+    childNodes: [{
+      nodeType: 1,
+      tagName: 'SPAN',
+      style: { color: 'rgb(170, 187, 204)', fontSize: '18pt' },
+      childNodes: [{ nodeType: 3, nodeValue: 'Visual format' }]
+    }]
+  });
+  assert.equal(editorMarkup, '[format:c=#AABBCC,s=18]Visual format[/format]');
+  assert.ok(renderRichTextHtml(editorMarkup).includes('color:#AABBCC;font-size:18pt'));
+  assert.ok(renderRichTextDocx(editorMarkup).includes('<w:color w:val="AABBCC"/>'));
+  const combined = '[format:b,i,u,c=#0D9488,s=18]Scientific text[/format]';
+  const combinedHtml = renderRichTextHtml(combined);
+  assert.ok(combinedHtml.includes('<span style="color:#0D9488;font-size:18pt">'));
+  assert.ok(combinedHtml.includes('<u><em><strong>Scientific text</strong></em></u>'));
+  assert.ok(renderRichTextDocx(combined).includes('<w:b/><w:i/><w:u w:val="single"/><w:color w:val="0D9488"/><w:sz w:val="36"/>'));
+  assert.equal(richTextPlainText(`Before ${combined} after`), 'Before Scientific text after');
+
+  const cvProfile = { ...fallbackData, education: [{ ...fallbackData.education[0], details: '[format:b]CV detail[/format]' }] };
   assert.ok(renderCvHtml(cvProfile).includes('<strong>CV detail</strong>'));
   const portfolioProfile = {
     ...fallbackData,
-    identity: { ...fallbackData.identity, bioParagraphs: ['**Portfolio bio**'] },
+    identity: { ...fallbackData.identity, bioParagraphs: ['[format:b]Portfolio bio[/format]'] },
     displayConfig: { ...fallbackData.displayConfig, portfolioStyle: { fontScale: 110, marginPx: 32, contentWidth: 1400, avatarSize: 150 } }
   };
   const portfolioHtml = renderPortfolioHtml(portfolioProfile);
@@ -470,10 +488,20 @@ test('Rich text formatting stays escaped and renders in CV, portfolio, SOP and D
   assert.ok(portfolioHtml.includes('--portfolio-margin: 32px'));
   assert.ok(portfolioHtml.includes('--portfolio-content-width: 1400px'));
   assert.ok(portfolioHtml.includes('--portfolio-avatar-size: 150px'));
-  const letterData = { paragraphs: ['**SOP paragraph**'], fontScale: 120, marginMm: 20 };
+  const letterData = {
+    paragraphs: ['[format:b]SOP paragraph[/format]'],
+    signoff: '[format:i,u,c=#0D9488,s=14]Sincerely,\nNafiz[/format]',
+    fontScale: 120,
+    marginMm: 20
+  };
   assert.ok(renderLetterHtml(letterData).includes('<strong>SOP paragraph</strong>'));
+  assert.ok(renderLetterHtml(letterData).includes('<span style="color:#0D9488;font-size:14pt"><u><em>Sincerely,<br>Nafiz</em></u></span>'));
   const sopXml = readDocxDocumentXml(exportLetterDocx(letterData));
   assert.ok(sopXml.includes('<w:b/>') && sopXml.includes('SOP paragraph'));
+  assert.ok(sopXml.includes('<w:i/>') && sopXml.includes('<w:u w:val="single"/>'));
+  assert.ok(sopXml.includes('<w:color w:val="0D9488"/>'), sopXml.slice(sopXml.indexOf('Sincerely') - 130, sopXml.indexOf('Sincerely') + 80));
+  assert.ok(sopXml.includes('<w:sz w:val="34"/>'), sopXml.slice(sopXml.indexOf('Sincerely') - 130, sopXml.indexOf('Sincerely') + 80));
+  assert.ok(sopXml.includes('Nafiz'));
   assert.ok(sopXml.includes('<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134"'));
 });
 

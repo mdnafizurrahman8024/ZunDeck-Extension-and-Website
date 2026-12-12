@@ -37,6 +37,7 @@ import { loadPrivateVault, savePrivateVault, updatePrivateVault, updateWorkspace
 import { DEMO_LOCK_MESSAGE } from '../../../core/security/demo-lock.js';
 import { getPreviewPrintBridgeScript, PREVIEW_PRINT_MESSAGE } from '../../../core/security/preview-bridge.js';
 import { QR_MAX_BYTES } from '../../../core/utils/qr-generator.js';
+import { mountRichTextEditors, richTextPlainText, syncRichTextEditorFromSource } from '../../../core/utils/rich-text.js';
 import { VisualEditorController } from '../../../core/ui/visual-editor.js';
 import { LivePreviewController } from '../../../core/ui/live-preview.js';
 import { CapturePanelController } from '../../../core/ui/capture-panel.js';
@@ -62,8 +63,6 @@ let activePortfolioTemplateId = workspaceStore.getState().activePortfolioTemplat
 let activeCvTemplateId = workspaceStore.getState().activeCvTemplateId;
 let activeCvProfileId = workspaceStore.getState().activeCvProfileId;
 let activeLetterModeId = 'sop';
-let activeRichTextTarget = null;
-let richTextSelection = { start: 0, end: 0 };
 let activeLetterDraftId = null;
 let webNotes = [];
 let activeWebNoteId = null;
@@ -235,6 +234,7 @@ const dom = {
   letterInputRecipient: document.getElementById('letter-input-recipient'),
   letterInputSubject: document.getElementById('letter-input-subject'),
   letterInputBody: document.getElementById('letter-input-body'),
+  letterSheetPaper: document.getElementById('letter-sheet-paper'),
   letterStyleScale: document.getElementById('letter-style-scale'),
   letterStyleScaleValue: document.getElementById('letter-style-scale-value'),
   letterStyleMargin: document.getElementById('letter-style-margin'),
@@ -1125,13 +1125,15 @@ function assembleCurrentLetterDraft() {
   dom.letterInputSubject.value = draft.subject;
   dom.letterInputRecipient.value = draft.salutation ? draft.salutation.replace('Dear ', '').replace(',', '') : 'Admissions Committee';
   dom.letterInputBody.value = draft.paragraphs.join('\n\n');
+  syncRichTextEditorFromSource(dom.letterInputBody);
   dom.letterInputSignoff.value = draft.signoff;
+  syncRichTextEditorFromSource(dom.letterInputSignoff);
 
   updateLetterStats();
 }
 
 function updateLetterStats() {
-  const text = dom.letterInputBody.value;
+  const text = richTextPlainText(dom.letterInputBody.value);
   const words = text.trim() ? text.trim().split(/\s+/).filter(Boolean).length : 0;
   const chars = text.length;
   const progress = getWordCountProgress(words, activeLetterModeId);
@@ -1202,11 +1204,15 @@ function loadSelectedDraft(id) {
 
   dom.letterInputSubject.value = draft.subject || '';
   dom.letterInputBody.value = draft.content || '';
+  syncRichTextEditorFromSource(dom.letterInputBody);
   dom.letterInputSignoff.value = draft.signoff || '';
+  syncRichTextEditorFromSource(dom.letterInputSignoff);
   dom.letterStyleScale.value = String(draft.style?.fontScale || 100);
   dom.letterStyleMargin.value = String(draft.style?.marginMm || 16);
   dom.letterStyleScaleValue.value = `${dom.letterStyleScale.value}%`;
   dom.letterStyleMarginValue.value = `${dom.letterStyleMargin.value} mm`;
+  dom.letterStyleScale.dispatchEvent(new Event('input'));
+  dom.letterStyleMargin.dispatchEvent(new Event('input'));
 
   updateLetterStats();
   renderDraftsList();
@@ -1347,7 +1353,7 @@ function printLetterPdf() {
 }
 
 function openLetterVerifyModal() {
-  const fullText = `${dom.letterInputSubject.value}\n${dom.letterInputBody.value}\n${dom.letterInputSignoff.value}`;
+  const fullText = `${dom.letterInputSubject.value}\n${richTextPlainText(dom.letterInputBody.value)}\n${richTextPlainText(dom.letterInputSignoff.value)}`;
   const report = verifyLetterAuthenticity(fullText, activeProfile);
 
   if (report.authentic) {
@@ -2452,59 +2458,19 @@ function initEventListeners() {
 }
 
 function initRichTextToolbars() {
-  document.addEventListener('focusin', (event) => {
-    if (event.target instanceof HTMLTextAreaElement && event.target.closest('#letter-sheet-paper')) {
-      activeRichTextTarget = event.target;
-      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-    }
-  });
-  document.addEventListener('select', (event) => {
-    if (event.target === activeRichTextTarget) {
-      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-    }
-  }, true);
-  document.addEventListener('keyup', (event) => {
-    if (event.target === activeRichTextTarget) {
-      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-    }
-  }, true);
-  document.addEventListener('mouseup', (event) => {
-    if (event.target === activeRichTextTarget) {
-      richTextSelection = { start: event.target.selectionStart, end: event.target.selectionEnd };
-    }
-  }, true);
-  document.addEventListener('mousedown', (event) => {
-    if (event.target.closest('#letter-sheet-paper [data-rich-toolbar] button')) event.preventDefault();
-  });
-
-  const applyMarkup = (open, close) => {
-    const target = activeRichTextTarget;
-    if (!target?.isConnected) return;
-    const start = Math.min(richTextSelection.start, target.value.length);
-    const end = Math.min(richTextSelection.end, target.value.length);
-    const selected = target.value.slice(start, end);
-    target.setRangeText(`${open}${selected}${close}`, start, end, 'select');
-    const cursor = start + open.length + selected.length;
-    target.setSelectionRange(selected ? cursor + close.length : start + open.length, selected ? cursor + close.length : start + open.length);
-    richTextSelection = { start: target.selectionStart, end: target.selectionEnd };
-    target.dispatchEvent(new Event('input', { bubbles: true }));
-    target.focus();
+  mountRichTextEditors(dom.letterSheetPaper, { editable: true });
+  const updateLetterLayoutPreview = () => {
+    const scale = Math.max(0.8, Math.min(1.3, (Number(dom.letterStyleScale?.value) || 100) / 100));
+    const marginPx = Math.max(10, Math.min(25, Number(dom.letterStyleMargin?.value) || 16)) * 3.7795;
+    const editor = dom.letterInputBody?.nextElementSibling?.matches?.('[data-rich-editable]')
+      ? dom.letterInputBody.nextElementSibling
+      : null;
+    if (editor) editor.style.fontSize = `${0.92 * scale}rem`;
+    if (dom.letterSheetPaper) dom.letterSheetPaper.style.padding = `${marginPx}px`;
   };
-
-  document.addEventListener('click', (event) => {
-    const button = event.target.closest('[data-rich-format]');
-    if (!button?.closest('#letter-sheet-paper')) return;
-    const pairs = { bold: ['**', '**'], italic: ['*', '*'], underline: ['__', '__'] };
-    const pair = pairs[button.dataset.richFormat];
-    if (pair) applyMarkup(...pair);
-  });
-  document.addEventListener('change', (event) => {
-    if (event.target.closest('#letter-sheet-paper') && event.target.matches('[data-rich-color]')) {
-      applyMarkup(`[color=${event.target.value}]`, '[/color]');
-    } else if (event.target.closest('#letter-sheet-paper') && event.target.matches('[data-rich-size]')) {
-      applyMarkup(`[size=${event.target.value}]`, '[/size]');
-    }
-  });
+  dom.letterStyleScale?.addEventListener('input', updateLetterLayoutPreview);
+  dom.letterStyleMargin?.addEventListener('input', updateLetterLayoutPreview);
+  updateLetterLayoutPreview();
 }
 
 function bindWorkspaceStore() {

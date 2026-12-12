@@ -2038,7 +2038,29 @@ button, input, select {
 .rich-text-toolbar button:hover { border-color: var(--primary, #0d9488); color: var(--primary, #0d9488); }
 .rich-text-toolbar input[type="color"] { width: 20px; height: 20px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .rich-text-toolbar select { border: 0; background: transparent; color: inherit; font: inherit; }
-.sheet-body-textarea { border-radius: 0 0 8px 8px; }
+.rich-text-source-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  min-height: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  overflow: hidden !important;
+  clip-path: inset(50%) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+.rich-text-editable {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.rich-text-editable:empty::before {
+  content: attr(data-placeholder);
+  color: var(--text-dim, #94a3b8);
+  pointer-events: none;
+}
+.sheet-body-container .rich-text-editable { border-radius: 0 0 8px 8px; }
 .ve-rich-text-toolbar { margin: 10px 12px 0; border-radius: 8px; }
 
 .sheet-body-textarea {
