@@ -2038,6 +2038,16 @@ button, input, select {
 .rich-text-toolbar button:hover { border-color: var(--primary, #0d9488); color: var(--primary, #0d9488); }
 .rich-text-toolbar input[type="color"] { width: 20px; height: 20px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .rich-text-toolbar select { border: 0; background: transparent; color: inherit; font: inherit; }
+.sop-rich-text-toolbar { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.rich-toolbar-formatting,
+.rich-toolbar-layout { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.rich-toolbar-layout { padding-top: 6px; border-top: 1px solid var(--border-subtle); }
+.rich-toolbar-formatting select[data-rich-size] { min-width: 64px; }
+.rich-text-rule { display: block; width: 100%; margin: 0.8em 0; border: 0; border-top: 1px solid currentColor; }
+.rich-text-rule-double { border-top: 3px double currentColor; }
+.rich-text-rule-thick { border-top: 3px solid currentColor; }
+.rich-text-rule-dotted { border-top: 2px dotted currentColor; }
+.rich-text-editable .rich-text-rule { cursor: default; }
 .rich-text-source-hidden {
   position: absolute !important;
   width: 1px !important;

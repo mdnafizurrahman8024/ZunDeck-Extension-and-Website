@@ -631,6 +631,10 @@ body {
 .rich-text-toolbar button { cursor: pointer; }
 .rich-text-toolbar input[type="color"] { width: 18px; height: 18px; padding: 0; border: 0; background: transparent; }
 .rich-text-toolbar select { border: 0; background: transparent; color: inherit; font: inherit; }
+.rich-text-rule { display: block; width: 100%; margin: 0.8em 0; border: 0; border-top: 1px solid currentColor; }
+.rich-text-rule-double { border-top: 3px double currentColor; }
+.rich-text-rule-thick { border-top: 3px solid currentColor; }
+.rich-text-rule-dotted { border-top: 2px dotted currentColor; }
 
 .sp-visual-editor-wrap .ve-item-card {
   padding: 8px 10px;

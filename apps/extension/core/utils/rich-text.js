@@ -1,6 +1,6 @@
 function splitRichText(input) {
   const value = String(input ?? '');
-  const pattern = /(\[format:(?:[biu]|c=#[0-9a-fA-F]{6}|s=\d{1,2})(?:,(?:[biu]|c=#[0-9a-fA-F]{6}|s=\d{1,2}))*\][\s\S]*?\[\/format\]|\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*(?!\*)|__[^_]+__|\[color=#[0-9a-fA-F]{6}\][\s\S]*?\[\/color\]|\[size=\d{1,2}\][\s\S]*?\[\/size\])/g;
+  const pattern = /(\[rule:(?:single|double|thick|dotted)\]|\[format:(?:[biu]|c=#[0-9a-fA-F]{6}|s=\d{1,2})(?:,(?:[biu]|c=#[0-9a-fA-F]{6}|s=\d{1,2}))*\][\s\S]*?\[\/format\]|\*\*[^*]+\*\*|(?<!\*)\*[^*]+\*(?!\*)|__[^_]+__|\[color=#[0-9a-fA-F]{6}\][\s\S]*?\[\/color\]|\[size=\d{1,2}\][\s\S]*?\[\/size\])/g;
   const parts = [];
   let cursor = 0;
   for (const match of value.matchAll(pattern)) {
@@ -8,7 +8,10 @@ function splitRichText(input) {
     const token = match[0];
     let text = token;
     const style = {};
-    if (token.startsWith('[format:')) {
+    if (token.startsWith('[rule:')) {
+      text = '';
+      style.rule = token.slice(6, -1);
+    } else if (token.startsWith('[format:')) {
       const tags = token.slice(8, token.indexOf(']')).split(',');
       text = token.slice(token.indexOf(']') + 1, -9);
       style.bold = tags.includes('b');
@@ -57,6 +60,7 @@ function escapeXml(value) {
 
 export function renderRichTextHtml(input) {
   return splitRichText(input).map(({ text, style }) => {
+    if (style.rule) return `<hr class="rich-text-rule rich-text-rule-${style.rule}" aria-hidden="true">`;
     let content = escapeHtml(text).replace(/\n/g, '<br>');
     if (style.bold) content = `<strong>${content}</strong>`;
     if (style.italic) content = `<em>${content}</em>`;
@@ -70,11 +74,16 @@ export function renderRichTextHtml(input) {
 }
 
 export function richTextPlainText(input) {
-  return splitRichText(input).map(({ text }) => text).join('');
+  return splitRichText(input).map(({ text, style }) => style.rule ? '\n' : text).join('');
 }
 
 export function renderRichTextDocx(input, baseStyle = {}) {
   return splitRichText(input).map(({ text, style }) => {
+    if (style.rule) {
+      const underline = style.rule === 'double' ? 'double' : style.rule === 'thick' ? 'thick' : style.rule === 'dotted' ? 'dotted' : 'single';
+      const line = '\u00a0'.repeat(72);
+      return `<w:r><w:rPr><w:u w:val="${underline}"/></w:rPr><w:t xml:space="preserve">${line}</w:t></w:r>`;
+    }
     const properties = [
       style.bold || baseStyle.bold ? '<w:b/>' : '',
       style.italic || baseStyle.italic ? '<w:i/>' : '',
@@ -112,6 +121,7 @@ function richNodeToMarkup(node, inherited = {}) {
   if (node.nodeType !== 1) return '';
   const tag = node.tagName.toLowerCase();
   if (tag === 'br') return '\n';
+  if (tag === 'hr') return `[rule:${node.dataset?.richRule || 'single'}]\n`;
   const next = { ...inherited };
   if (tag === 'b' || tag === 'strong') next.bold = true;
   if (tag === 'i' || tag === 'em') next.italic = true;
@@ -170,16 +180,24 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
 
   let activeEditor = null;
   let savedRange = null;
+  let savedRangeEditor = null;
   const keepRange = () => {
     const selection = doc.getSelection?.();
     if (activeEditor && selection?.rangeCount && activeEditor.contains(selection.anchorNode)) {
       savedRange = selection.getRangeAt(0).cloneRange();
+      savedRangeEditor = activeEditor;
     }
   };
   const setActive = (editor) => {
     activeEditor = editor;
     const selection = doc.getSelection?.();
-    if (selection?.rangeCount && editor.contains(selection.anchorNode)) savedRange = selection.getRangeAt(0).cloneRange();
+    if (selection?.rangeCount && editor.contains(selection.anchorNode)) {
+      savedRange = selection.getRangeAt(0).cloneRange();
+      savedRangeEditor = editor;
+    } else if (savedRangeEditor !== editor) {
+      savedRange = null;
+      savedRangeEditor = null;
+    }
     const source = mounted.find((item) => item.editor === editor)?.source;
     source?.dispatchEvent(new doc.defaultView.Event('focus'));
   };
@@ -193,9 +211,9 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
     if (!activeEditor?.isConnected || activeEditor.contentEditable !== 'true') return;
     activeEditor.focus();
     const selection = doc.getSelection?.();
-    let range = selection?.rangeCount && activeEditor.contains(selection.anchorNode)
-      ? selection.getRangeAt(0)
-      : savedRange;
+    let range = savedRangeEditor === activeEditor && savedRange?.startContainer?.isConnected
+      ? savedRange
+      : selection?.rangeCount && activeEditor.contains(selection.anchorNode) ? selection.getRangeAt(0) : null;
     if (!range || !activeEditor.contains(range.startContainer)) return;
     range = range.cloneRange();
     const wrapper = kind === 'bold' ? doc.createElement('strong')
@@ -228,7 +246,45 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
     listen(editor, 'input', () => syncEditor(editor));
     listen(editor, 'keyup', keepRange);
     listen(editor, 'mouseup', keepRange);
+    listen(editor, 'keydown', (event) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+        const key = event.key.toLowerCase();
+        const command = key === 'b' ? 'bold' : key === 'i' ? 'italic' : key === 'u' ? 'underline' : '';
+        if (command) {
+          event.preventDefault();
+          formatSelection(command);
+          return;
+        }
+      }
+      if (event.key !== 'Enter' || event.shiftKey) return;
+      const selection = doc.getSelection?.();
+      if (!selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.anchorNode)) return;
+      const anchor = selection.anchorNode;
+      const line = anchor.nodeType === 3 ? anchor.parentElement?.closest('div, p') || editor : anchor.closest?.('div, p') || editor;
+      const ruleType = { '---': 'single', '___': 'thick', '===': 'double', '***': 'dotted' }[line.textContent.trim()];
+      if (!ruleType || line.textContent.trim() !== line.textContent || (anchor.nodeType === 3 && selection.anchorOffset !== anchor.nodeValue.length)) return;
+      event.preventDefault();
+      const rule = doc.createElement('hr');
+      rule.dataset.richRule = ruleType;
+      rule.className = `rich-text-rule rich-text-rule-${ruleType}`;
+      const nextLine = doc.createElement('div');
+      nextLine.appendChild(doc.createElement('br'));
+      if (line === editor) {
+        editor.replaceChildren(rule, nextLine);
+      } else {
+        line.replaceWith(rule, nextLine);
+      }
+      const nextRange = doc.createRange();
+      nextRange.setStart(nextLine, 0);
+      nextRange.collapse(true);
+      selection.removeAllRanges();
+      selection.addRange(nextRange);
+      savedRange = nextRange.cloneRange();
+      savedRangeEditor = editor;
+      syncEditor(editor);
+    });
   });
+  listen(doc, 'selectionchange', keepRange);
   const toolbars = Array.from(root.querySelectorAll('[data-rich-toolbar]'));
   toolbars.forEach((toolbar) => {
     toolbar.querySelectorAll('[data-rich-format]').forEach((button) => {
@@ -236,6 +292,10 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
       listen(button, 'click', () => formatSelection(button.dataset.richFormat));
     });
     toolbar.querySelectorAll('[data-rich-color]').forEach((input) => listen(input, 'change', () => formatSelection('color', input.value)));
+    toolbar.querySelectorAll('[data-rich-color], [data-rich-size]').forEach((control) => {
+      listen(control, 'pointerdown', keepRange);
+      listen(control, 'mousedown', keepRange);
+    });
     toolbar.querySelectorAll('[data-rich-size]').forEach((select) => listen(select, 'change', () => formatSelection('size', select.value)));
   });
 

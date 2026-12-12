@@ -557,14 +557,20 @@
 
             <!-- Main Body Content Textarea -->
             <div class="sheet-body-container">
-              <div class="rich-text-toolbar" role="toolbar" aria-label="SOP text formatting" data-rich-toolbar>
-                <button type="button" data-rich-format="bold" title="Bold"><strong>B</strong></button>
-                <button type="button" data-rich-format="italic" title="Italic"><em>I</em></button>
-                <button type="button" data-rich-format="underline" title="Underline"><u>U</u></button>
-                <label title="Text color">Color <input type="color" value="#0d9488" data-rich-color></label>
-                <label title="Text size">Size <select data-rich-size><option value="10">10</option><option value="12" selected>12</option><option value="14">14</option><option value="16">16</option><option value="18">18</option><option value="24">24</option></select> pt</label>
-                <label title="Overall document text size">Page text <input id="letter-style-scale" type="range" min="80" max="130" step="1" value="100"><output id="letter-style-scale-value">100%</output></label>
-                <label title="Printed page margins">Margin <input id="letter-style-margin" type="range" min="10" max="25" step="1" value="16"><output id="letter-style-margin-value">16 mm</output></label>
+              <div class="rich-text-toolbar sop-rich-text-toolbar" role="toolbar" aria-label="SOP text formatting" data-rich-toolbar>
+                <div class="rich-toolbar-formatting" role="group" aria-label="Selected text formatting">
+                  <button type="button" data-rich-format="bold" title="Bold (Ctrl+B)" aria-label="Bold"><strong>B</strong></button>
+                  <button type="button" data-rich-format="italic" title="Italic (Ctrl+I)" aria-label="Italic"><em>I</em></button>
+                  <button type="button" data-rich-format="underline" title="Underline (Ctrl+U)" aria-label="Underline"><u>U</u></button>
+                  <label title="Text color">Color <input type="color" value="#0d9488" data-rich-color></label>
+                  <label title="Selected text size">Font size <select data-rich-size aria-label="Selected text size">
+                    <option>8</option><option>9</option><option>10</option><option>11</option><option value="12" selected>12</option><option>14</option><option>16</option><option>18</option><option>20</option><option>22</option><option>24</option><option>26</option><option>28</option><option>36</option><option>48</option><option>72</option>
+                  </select> pt</label>
+                </div>
+                <div class="rich-toolbar-layout" role="group" aria-label="Page layout">
+                  <label title="Overall document text size">Page text <input id="letter-style-scale" type="range" min="80" max="130" step="1" value="100"><output id="letter-style-scale-value">100%</output></label>
+                  <label title="Printed page margins">Margin <input id="letter-style-margin" type="range" min="10" max="25" step="1" value="16"><output id="letter-style-margin-value">16 mm</output></label>
+                </div>
               </div>
               <textarea id="letter-input-body" class="sheet-body-textarea" placeholder="Your document content appears here. You can edit directly or use Smart Assemble Draft..."></textarea>
             </div>

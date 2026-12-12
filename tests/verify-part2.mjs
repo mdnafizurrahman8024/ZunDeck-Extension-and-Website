@@ -474,6 +474,12 @@ test('Rich text formatting stays escaped and renders in CV, portfolio, SOP and D
   assert.ok(combinedHtml.includes('<u><em><strong>Scientific text</strong></em></u>'));
   assert.ok(renderRichTextDocx(combined).includes('<w:b/><w:i/><w:u w:val="single"/><w:color w:val="0D9488"/><w:sz w:val="36"/>'));
   assert.equal(richTextPlainText(`Before ${combined} after`), 'Before Scientific text after');
+  const ruleMarkup = richTextEditorValue({ childNodes: [{ nodeType: 1, tagName: 'HR', dataset: { richRule: 'double' }, childNodes: [] }] });
+  assert.equal(ruleMarkup, '[rule:double]');
+  assert.ok(renderRichTextHtml('[rule:single][rule:double][rule:thick][rule:dotted]').includes('rich-text-rule-dotted'));
+  assert.equal(richTextPlainText('Before[rule:single]After'), 'Before\nAfter');
+  assert.ok(renderRichTextDocx('[rule:double]').includes('<w:u w:val="double"/>'));
+  assert.ok(renderRichTextDocx('[rule:thick]').includes('<w:u w:val="thick"/>'));
 
   const cvProfile = { ...fallbackData, education: [{ ...fallbackData.education[0], details: '[format:b]CV detail[/format]' }] };
   assert.ok(renderCvHtml(cvProfile).includes('<strong>CV detail</strong>'));
