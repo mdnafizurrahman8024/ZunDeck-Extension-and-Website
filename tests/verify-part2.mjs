@@ -8,7 +8,7 @@ import { exportLetterDocx, renderLetterHtml } from '../core/exporters/letter-exp
 import { LivePreviewController } from '../core/ui/live-preview.js';
 import { generateDocxBlob, generateResumeDocxBlob } from '../core/exporters/docx-exporter.js';
 import { generateQrSvg, generateQrMatrix, QR_MAX_BYTES } from '../core/utils/qr-generator.js';
-import { renderRichTextHtml, renderRichTextDocx, richTextEditorValue, richTextPlainText } from '../core/utils/rich-text.js';
+import { renderRichTextHtml, renderRichTextDocx, richTextEditorValue, richTextPlainText, richTextRuleAtPosition } from '../core/utils/rich-text.js';
 import { runAtsXRay } from '../core/engines/ats-xray.js';
 import { getCvProfiles, createCvProfile, syncCvToMaster, pullMasterToCv } from '../core/engines/cv-profile-manager.js';
 import { cloneDesignWithBlankData } from '../core/schema/profile-schema.js';
@@ -480,6 +480,12 @@ test('Rich text formatting stays escaped and renders in CV, portfolio, SOP and D
   assert.equal(richTextPlainText('Before[rule:single]After'), 'Before\nAfter');
   assert.ok(renderRichTextDocx('[rule:double]').includes('<w:u w:val="double"/>'));
   assert.ok(renderRichTextDocx('[rule:thick]').includes('<w:u w:val="thick"/>'));
+  for (const [marker, type] of [['---', 'single'], ['----', 'single'], ['===', 'double'], ['___', 'thick'], ['***', 'dotted'], ['****', 'dotted'], ['....', 'dotted']]) {
+    const text = `Existing paragraph\n${marker}`;
+    assert.deepEqual(richTextRuleAtPosition(text, text.length), { type, start: text.lastIndexOf('\n') + 1, end: text.length });
+  }
+  assert.equal(richTextRuleAtPosition('Paragraph ---', 13), null, 'Only a separator on its own line autoformats');
+  assert.equal(richTextRuleAtPosition('--- and more', 3), null, 'Autoformat waits until the caret is at the end of the marker line');
 
   const cvProfile = { ...fallbackData, education: [{ ...fallbackData.education[0], details: '[format:b]CV detail[/format]' }] };
   assert.ok(renderCvHtml(cvProfile).includes('<strong>CV detail</strong>'));

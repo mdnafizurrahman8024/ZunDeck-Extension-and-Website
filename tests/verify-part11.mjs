@@ -144,7 +144,7 @@ describe('Part-11 End-to-End Bug Hunt & Quality Overhaul Verification', () => {
     assert.ok(indexHtml.indexOf('<option>8</option>') < indexHtml.indexOf('<option>9</option>') && indexHtml.indexOf('<option>9</option>') < indexHtml.indexOf('<option>10</option>'), 'Lists font sizes in ascending order');
     assert.ok(richTextUtility.includes('savedRangeEditor === editor') && richTextUtility.includes("listen(doc, 'selectionchange', keepRange)"), 'Preserves the selected range when color and size controls take focus');
     assert.ok(richTextUtility.includes('rich-color-palette') && richTextUtility.includes('const standardSizes = [8, 9, 10, 11, 12') && richTextUtility.includes('data-rich-size-custom'), 'Provides standard color swatches and a custom size field');
-    assert.ok(richTextUtility.includes("'---': 'single'") && richTextUtility.includes("'===': 'double'") && richTextUtility.includes("'___': 'thick'") && richTextUtility.includes("'***': 'dotted'"), 'Autoformats Word-style horizontal rules on Enter');
+    assert.ok(richTextUtility.includes('richEditorTextLayout(editor, anchor, selection.anchorOffset)') && richTextUtility.includes('richTextRuleAtPosition(layout.text, layout.caretOffset)'), 'Finds the actual visual line at the editor caret before autoformatting');
     assert.ok(indexHtml.includes('cv-style-qr-size') && indexHtml.includes('cv-style-photo-side') && indexHtml.includes('cv-style-qr-side'), 'Contains CV image and QR size and position controls');
   });
 

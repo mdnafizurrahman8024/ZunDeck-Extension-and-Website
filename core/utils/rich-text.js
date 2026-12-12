@@ -148,6 +148,66 @@ export function syncRichTextEditorFromSource(source) {
   if (editor) editor.innerHTML = renderRichTextHtml(source.value || '');
 }
 
+export function richTextRuleAtPosition(value, caretOffset) {
+  const text = String(value ?? '').replace(/\r/g, '');
+  const caret = Math.max(0, Math.min(text.length, Number(caretOffset) || 0));
+  const lineStart = text.lastIndexOf('\n', Math.max(0, caret - 1)) + 1;
+  const nextBreak = text.indexOf('\n', caret);
+  const lineEnd = nextBreak < 0 ? text.length : nextBreak;
+  const beforeCaret = text.slice(lineStart, caret);
+  const afterCaret = text.slice(caret, lineEnd);
+  if (afterCaret.trim()) return null;
+  const marker = beforeCaret.trim();
+  const type = {
+    '---': 'single', '----': 'single',
+    '===': 'double',
+    '___': 'thick', '____': 'thick',
+    '***': 'dotted', '****': 'dotted', '....': 'dotted'
+  }[marker];
+  return type ? { type, start: lineStart, end: lineEnd } : null;
+}
+
+function richEditorTextLayout(editor, anchor, anchorOffset) {
+  let text = '';
+  let caretOffset = null;
+  const textNodes = [];
+  const blockTags = new Set(['div', 'p', 'li']);
+  const addBoundary = () => {
+    if (text && !text.endsWith('\n')) text += '\n';
+  };
+  const walk = (node) => {
+    if (node.nodeType === 3) {
+      const value = node.nodeValue || '';
+      const start = text.length;
+      if (node === anchor) caretOffset = start + Math.max(0, Math.min(value.length, anchorOffset));
+      textNodes.push({ node, start, end: start + value.length });
+      text += value;
+      return;
+    }
+    if (node.nodeType !== 1) return;
+    const tag = node.tagName.toLowerCase();
+    if (tag === 'br' || tag === 'hr') {
+      if (node === anchor) caretOffset = text.length;
+      text += '\n';
+      return;
+    }
+    const isBlock = node !== editor && blockTags.has(tag);
+    if (isBlock) addBoundary();
+    if (node === anchor) {
+      Array.from(node.childNodes).forEach((child, index) => {
+        if (index === anchorOffset) caretOffset = text.length;
+        walk(child);
+      });
+      if (anchorOffset >= node.childNodes.length) caretOffset = text.length;
+    } else {
+      Array.from(node.childNodes).forEach(walk);
+    }
+    if (isBlock) addBoundary();
+  };
+  walk(editor);
+  return { text, caretOffset, textNodes };
+}
+
 export function mountRichTextEditors(root, { editable = true } = {}) {
   if (!root?.querySelectorAll) return () => {};
   const doc = root.ownerDocument || globalThis.document;
@@ -266,19 +326,39 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
       const selection = doc.getSelection?.();
       if (!selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.anchorNode)) return;
       const anchor = selection.anchorNode;
-      const line = anchor.nodeType === 3 ? anchor.parentElement?.closest('div, p') || editor : anchor.closest?.('div, p') || editor;
-      const ruleType = { '---': 'single', '___': 'thick', '===': 'double', '***': 'dotted' }[line.textContent.trim()];
-      if (!ruleType || line.textContent.trim() !== line.textContent || (anchor.nodeType === 3 && selection.anchorOffset !== anchor.nodeValue.length)) return;
+      const layout = richEditorTextLayout(editor, anchor, selection.anchorOffset);
+      if (layout.caretOffset === null) return;
+      const match = richTextRuleAtPosition(layout.text, layout.caretOffset);
+      if (!match) return;
       event.preventDefault();
       const rule = doc.createElement('hr');
-      rule.dataset.richRule = ruleType;
-      rule.className = `rich-text-rule rich-text-rule-${ruleType}`;
+      rule.dataset.richRule = match.type;
+      rule.className = `rich-text-rule rich-text-rule-${match.type}`;
       const nextLine = doc.createElement('div');
       nextLine.appendChild(doc.createElement('br'));
-      if (line === editor) {
-        editor.replaceChildren(rule, nextLine);
+      let replaceable = anchor.nodeType === 3 ? anchor.parentElement : anchor;
+      while (replaceable && replaceable !== editor && replaceable.parentElement !== editor && replaceable.parentElement?.textContent.trim() === layout.text.slice(match.start, match.end).trim()) {
+        replaceable = replaceable.parentElement;
+      }
+      if (replaceable && replaceable !== editor && replaceable.textContent.trim() === layout.text.slice(match.start, match.end).trim()) {
+        replaceable.replaceWith(rule, nextLine);
       } else {
-        line.replaceWith(rule, nextLine);
+        const pointAt = (position, endPoint = false) => {
+          const candidates = layout.textNodes.filter(({ start, end }) => position >= start && position <= end);
+          const record = endPoint
+            ? candidates.find(({ end }) => end === position) || candidates.at(-1)
+            : candidates.find(({ start }) => start === position) || candidates[0];
+          return record ? { node: record.node, offset: Math.max(0, Math.min(record.end - record.start, position - record.start)) } : null;
+        };
+        const start = pointAt(match.start);
+        const end = pointAt(match.end, true);
+        if (!start || !end) return;
+        const range = doc.createRange();
+        range.setStart(start.node, start.offset);
+        range.setEnd(end.node, end.offset);
+        range.deleteContents();
+        range.insertNode(rule);
+        rule.after(nextLine);
       }
       const nextRange = doc.createRange();
       nextRange.setStart(nextLine, 0);
