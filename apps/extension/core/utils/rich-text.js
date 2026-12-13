@@ -144,7 +144,9 @@ export function richTextEditorValue(editor) {
 }
 
 export function syncRichTextEditorFromSource(source) {
-  const editor = source?.nextElementSibling?.matches?.('[data-rich-editable]') ? source.nextElementSibling : null;
+  let editor = source?.nextElementSibling || null;
+  while (editor?.matches?.('[data-rich-toolbar]')) editor = editor.nextElementSibling;
+  if (!editor?.matches?.('[data-rich-editable]')) editor = null;
   if (editor) editor.innerHTML = renderRichTextHtml(source.value || '');
 }
 
@@ -208,10 +210,11 @@ function richEditorTextLayout(editor, anchor, anchorOffset) {
   return { text, caretOffset, textNodes };
 }
 
-export function mountRichTextEditors(root, { editable = true } = {}) {
+export function mountRichTextEditors(root, { editable = true, toolbarPerEditor = false } = {}) {
   if (!root?.querySelectorAll) return () => {};
   const doc = root.ownerDocument || globalThis.document;
   if (!doc) return () => {};
+  const toolbarTemplate = toolbarPerEditor ? root.querySelector('[data-rich-toolbar]') : null;
   const textareas = Array.from(root.querySelectorAll('textarea:not([data-rich-source])'));
   const mounted = [];
   textareas.forEach((source) => {
@@ -234,9 +237,22 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
     source.setAttribute('aria-hidden', 'true');
     source.tabIndex = -1;
     source.classList.add('rich-text-source-hidden');
-    source.insertAdjacentElement('afterend', editor);
-    mounted.push({ source, editor });
+    let toolbar = null;
+    if (toolbarTemplate) {
+      toolbar = toolbarTemplate.cloneNode(true);
+      toolbar.classList.add('ve-inline-rich-text-toolbar');
+      toolbar.setAttribute('aria-label', `Formatting for ${editor.getAttribute('aria-label')}`);
+      const heading = toolbar.querySelector('span');
+      if (heading) heading.textContent = 'Format this field:';
+      if (!editable) toolbar.querySelectorAll('button, input, select').forEach((control) => { control.disabled = true; });
+      source.insertAdjacentElement('afterend', toolbar);
+      toolbar.insertAdjacentElement('afterend', editor);
+    } else {
+      source.insertAdjacentElement('afterend', editor);
+    }
+    mounted.push({ source, editor, toolbar });
   });
+  if (toolbarPerEditor && toolbarTemplate) toolbarTemplate.remove();
 
   let activeEditor = null;
   let savedRange = null;
@@ -450,16 +466,18 @@ export function mountRichTextEditors(root, { editable = true } = {}) {
       const size = Number(input.value);
       if (Number.isFinite(size) && size >= 6 && size <= 96) formatSelection('size', size);
     }));
+    if (!editable) toolbar.querySelectorAll('button, input, select').forEach((control) => { control.disabled = true; });
   });
 
   return () => {
     listeners.forEach((dispose) => dispose());
-    mounted.forEach(({ source, editor }) => {
+    mounted.forEach(({ source, editor, toolbar }) => {
       source.classList.remove('rich-text-source-hidden');
       source.removeAttribute('aria-hidden');
       source.removeAttribute('tabindex');
       delete source.dataset.richSource;
       editor.remove();
+      toolbar?.remove();
     });
   };
 }

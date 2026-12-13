@@ -250,7 +250,7 @@ export class VisualEditorController {
     this._dndDestroyers = [];
     this.container.innerHTML = this.generateEditorHtml();
     this.bindEvents();
-    mountRichTextEditors(this.container, { editable: !this.isDemoMode });
+    mountRichTextEditors(this.container, { editable: !this.isDemoMode, toolbarPerEditor: true });
   }
 
   generateEditorHtml() {

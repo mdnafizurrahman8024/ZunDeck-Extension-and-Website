@@ -2087,6 +2087,7 @@ button, input, select {
 }
 .sheet-body-container .rich-text-editable { border-radius: 0 0 8px 8px; }
 .ve-rich-text-toolbar { margin: 10px 12px 0; border-radius: 8px; }
+.ve-inline-rich-text-toolbar { margin: 6px 0 4px; padding: 6px; border-radius: 6px; }
 
 .sheet-body-textarea {
   width: 100%;

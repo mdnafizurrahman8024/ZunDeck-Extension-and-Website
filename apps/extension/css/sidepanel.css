@@ -626,6 +626,7 @@ body {
 .rich-text-editable { white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; }
 .rich-text-editable:empty::before { content: attr(data-placeholder); color: var(--text-muted); pointer-events: none; }
 .rich-text-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; padding: 6px; margin: 6px; border: 1px solid var(--border-subtle); border-radius: 6px; background: var(--bg-surface-elevated); }
+.ve-inline-rich-text-toolbar { margin: 6px 0 4px; padding: 6px; border-radius: 6px; }
 .rich-text-toolbar button,
 .rich-text-toolbar label { display: inline-flex; align-items: center; gap: 4px; min-height: 25px; padding: 3px 6px; border: 1px solid var(--border-subtle); border-radius: 4px; background: var(--bg-surface); color: var(--text-main); font-size: 0.72rem; }
 .rich-text-toolbar button { cursor: pointer; }

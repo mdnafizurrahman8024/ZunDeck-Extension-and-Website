@@ -137,6 +137,9 @@ describe('Part-11 End-to-End Bug Hunt & Quality Overhaul Verification', () => {
     assert.ok(editorMarkup.includes('data-rich-format="bold"') && editorMarkup.includes('data-rich-format="underline"'), 'Contains rich text formatting toolbar');
     const richTextUtility = fs.readFileSync(path.join(ROOT_DIR, 'core/utils/rich-text.js'), 'utf8');
     assert.ok(richTextUtility.includes('data-rich-editable') && richTextUtility.includes('contentEditable = editable ?'), 'Mounts a WYSIWYG editor rather than inserting visible markup tokens');
+    assert.ok(richTextUtility.includes('toolbarPerEditor = false') && richTextUtility.includes('toolbarTemplate.cloneNode(true)'), 'Renders a formatting toolbar beside every editable text field');
+    const visualEditorSource = fs.readFileSync(path.join(ROOT_DIR, 'core/ui/visual-editor.js'), 'utf8');
+    assert.ok(visualEditorSource.includes('toolbarPerEditor: true'), 'Enables per-field text formatting in CV and Portfolio editor');
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'apps/web/index.html'), 'utf8');
     assert.ok(indexHtml.includes('letter-margin-preset') && indexHtml.includes('letter-margin-top') && indexHtml.includes('letter-margin-right'), 'Contains Word-style margin presets and per-side custom controls');
     assert.ok(!indexHtml.includes('letter-style-scale') && !indexHtml.includes('Page text'), 'Uses font size controls instead of nonstandard page scaling');
